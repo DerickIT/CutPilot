@@ -1,0 +1,5 @@
+package domain
+import "testing"
+func TestStateUnchangedOnInvalidOperation(t *testing.T){s:=NewState();s.Assets["a"]=Asset{ID:"a",DurationUS:100};before:=s.Clone();_,err:=Apply(s,Op{Kind:OpAddClip,Clip:&Clip{ID:"c",AssetID:"a",Source:Range{0,200}}});if err==nil{t.Fatal("expected failure")};if len(s.Clips)!=len(before.Clips){t.Fatal("input mutated")}}
+func TestNoLaneOverlap(t *testing.T){s:=NewState();a:=Overlay{ID:"one",TemplateID:"title@1",Lane:"title",StartUS:100,DurationUS:100};s,err:=Apply(s,Op{Kind:OpAddOverlay,Overlay:&a});if err!=nil{t.Fatal(err)};b:=Overlay{ID:"two",TemplateID:"title@1",Lane:"title",StartUS:150,DurationUS:100};_,err=Apply(s,Op{Kind:OpAddOverlay,Overlay:&b});if err==nil{t.Fatal("overlap allowed")}}
+func TestAdjacentAllowed(t *testing.T){s:=NewState();a:=Overlay{ID:"one",TemplateID:"title@1",Lane:"title",DurationUS:100};s,_=Apply(s,Op{Kind:OpAddOverlay,Overlay:&a});b:=Overlay{ID:"two",TemplateID:"title@1",Lane:"title",StartUS:100,DurationUS:100};_,err:=Apply(s,Op{Kind:OpAddOverlay,Overlay:&b});if err!=nil{t.Fatal(err)}}

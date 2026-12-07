@@ -1,0 +1,34 @@
+# binaries / build
+/bin/
+/dist/
+/build/bin/
+*.exe
+*.test
+*.out
+node_modules/
+.pnpm-store/
+/frontend/dist/
+/renderer/dist/
+/.wails/
+# user / work data
+*.cpproj/
+*.cpproj
+/cache/
+/tmp/
+/exports/
+*.motion
+*.mp4
+*.mov
+*.wav
+*.mp3
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+*.pem
+# editor
+.vscode/*.local.json
+.idea/
+.DS_Store

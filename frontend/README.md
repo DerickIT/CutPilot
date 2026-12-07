@@ -1,0 +1,1 @@
+React/TypeScript UI workstream. Intentionally no fake Wails API wrapper or dependency lock yet. Claude must build fixture-first prototype and test against the official Wails v3 generated shell after S0-01. See docs/tasks/CLAUDE.md.

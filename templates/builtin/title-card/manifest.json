@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "builtin/title-card",
+  "version": "0.1.0",
+  "provider": "builtin",
+  "runtime": "remotion",
+  "title": "Title Card (planned)",
+  "slots": [
+    {
+      "name": "title",
+      "kind": "text",
+      "required": true
+    }
+  ],
+  "capabilities": {
+    "alpha": true,
+    "seekable": true,
+    "offline": true
+  },
+  "license": "project-owned placeholder; component source not implemented"
+}

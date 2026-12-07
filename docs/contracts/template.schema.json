@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CutPilot normalized template manifest (NOT upstream .motion schema)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "version",
+    "provider",
+    "runtime",
+    "title",
+    "slots",
+    "capabilities"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider": {
+      "enum": [
+        "builtin",
+        "motiongit",
+        "user"
+      ]
+    },
+    "runtime": {
+      "enum": [
+        "remotion",
+        "motion-html",
+        "hyperframes"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "slots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "required"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "image",
+              "video",
+              "audio",
+              "number",
+              "color"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "alpha",
+        "seekable",
+        "offline"
+      ],
+      "properties": {
+        "alpha": {
+          "type": "boolean"
+        },
+        "seekable": {
+          "type": "boolean"
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "upstream_profile": {
+      "type": "string"
+    },
+    "license": {
+      "type": "string"
+    }
+  }
+}
