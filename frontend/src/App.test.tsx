@@ -2,8 +2,14 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from './App'
+import { fixtureMeta, fixtureProject } from './fixture'
 
 describe('fixture editor workflow', () => {
+  it('keeps transcript ranges inside the canonical fixture duration', () => {
+    expect(fixtureProject.words.length).toBeGreaterThan(100)
+    expect(fixtureProject.words.every((word) => word.start_us >= 0 && word.end_us > word.start_us && word.end_us <= fixtureMeta.duration_us)).toBe(true)
+  })
+
   it('shows import context and explicit fixture status', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()

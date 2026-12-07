@@ -139,3 +139,7 @@ export const fixtureMeta = {
   language: '普通话（简体中文）',
   aspectRatio: '9:16 竖屏',
 }
+
+if (fixtureProject.words.some((word) => word.start_us < 0 || word.end_us <= word.start_us || word.end_us > fixtureMeta.duration_us)) {
+  throw new RangeError('fixture transcript words must stay within the project duration')
+}
