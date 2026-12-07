@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { fixtureMeta, fixtureProject, templateCards } from './fixture'
+import { createEditorState, editorReducer, type EditorAction, type EditorState } from './model'
 import './styles.css'
+
+const initialTimelineState = createEditorState({
+  durationUs: BigInt(fixtureMeta.duration_us),
+  currentTimeUs: 1_050_000n,
+  items: [
+    { id: 'o1', lane: 'overlay', label: '章节标题', startUs: 100_000n, endUs: 1_600_000n },
+    { id: 'o2', lane: 'captions', label: '关键点卡片', startUs: 3_400_000n, endUs: 5_200_000n },
+    { id: 'sfx-1', lane: 'sfx', label: 'whoosh.wav', startUs: 3_800_000n, endUs: 5_000_000n },
+  ],
+})
 
 type Step = 'import' | 'transcript' | 'scenes' | 'preview' | 'export'
 type Lane = 'main' | 'overlay' | 'captions' | 'sfx' | 'bgm'
@@ -30,7 +41,7 @@ function formatTime(us: number) {
 function App() {
   const [step, setStep] = useState<Step>('import')
   const [activeTab, setActiveTab] = useState<'transcript' | 'scenes'>('transcript')
-  const [currentUs, setCurrentUs] = useState(1_050_000)
+  const [timelineState, setTimelineState] = useState<EditorState>(initialTimelineState)
   const [selectedWordId, setSelectedWordId] = useState('w_00001')
   const [selectedOverlayId, setSelectedOverlayId] = useState('o1')
   const [selectedTemplate, setSelectedTemplate] = useState(templateCards[0].id)
@@ -44,14 +55,33 @@ function App() {
   const [notice, setNotice] = useState<Notice>({ tone: 'info', text: '本地 fixture 已加载，Wails transport 尚未连接。' })
   const [history, setHistory] = useState<string[]>([])
   const [future, setFuture] = useState<string[]>([])
+  const exportTimers = useRef<number[]>([])
+  const importTriggerRef = useRef<HTMLButtonElement>(null)
 
-  const selectedWord = fixtureProject.words.find((word) => word.id === selectedWordId) ?? fixtureProject.words[0]
+  const currentUs = Number(timelineState.currentTimeUs)
   const selectedOverlay = fixtureProject.overlays.find((overlay) => overlay.id === selectedOverlayId) ?? fixtureProject.overlays[0]
   const filteredTemplates = templateCards.filter((template) => templateFilter === '全部' || template.category === templateFilter)
+
+  const pushHistory = (label: string) => {
+    setHistory((items) => [...items, label])
+    setFuture([])
+  }
+
+  const dispatchTimeline = (action: EditorAction, historyLabel?: string) => {
+    const next = editorReducer(timelineState, action)
+    if (next === timelineState) return
+    setTimelineState(next)
+    if (historyLabel) pushHistory(historyLabel)
+  }
+
+  const moveTimelineItem = (id: 'o1' | 'o2', deltaUs: bigint) => {
+    dispatchTimeline({ type: 'drag', id, deltaUs }, `${id === 'o1' ? '章节标题' : '关键点卡片'}移动`)
+    setSelectedOverlayId(id)
+  }
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (target?.matches('input, textarea, select, [contenteditable="true"]')) return
+      if (target?.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="tab"]')) return
       if (event.key === ' ') {
         event.preventDefault()
         busyAction('预览播放将在媒体 transport 接入后运行。')
@@ -69,47 +99,63 @@ function App() {
         seek(fixtureMeta.duration_us)
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
-        if (event.shiftKey && future.length) {
-          const next = future[future.length - 1]
-          setFuture(future.slice(0, -1))
-          setHistory([...history, next])
-          setNotice({ tone: 'info', text: `已重做：${next}` })
-        } else if (!event.shiftKey && history.length) {
-          const last = history[history.length - 1]
-          setHistory(history.slice(0, -1))
-          setFuture([...future, last])
-          setNotice({ tone: 'info', text: `已撤销：${last}` })
-        }
+        if (event.shiftKey && future.length) redo()
+        else if (!event.shiftKey && history.length) undo()
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'y' && future.length) {
+        event.preventDefault()
+        redo()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [currentUs, future, history])
 
-  const pushHistory = (label: string) => {
-    setHistory((items) => [...items, label])
-    setFuture([])
+  const seek = (us: number) => {
+    const clampedUs = Math.max(0, Math.min(fixtureMeta.duration_us, Math.round(us)))
+    const matchingWord = fixtureProject.words.find((word) => word.start_us <= clampedUs && clampedUs < word.end_us)
+    if (matchingWord) setSelectedWordId(matchingWord.id)
+    dispatchTimeline({ type: 'seek', timeUs: BigInt(clampedUs) })
   }
 
-  const seek = (us: number) => {
-    setCurrentUs(Math.max(0, Math.min(fixtureMeta.duration_us, Math.round(us))))
-    pushHistory(`定位到 ${formatTime(us)}`)
+  const undo = () => {
+    dispatchTimeline({ type: 'undo' })
+    setHistory((items) => items.slice(0, -1))
+    setFuture((items) => [...items, history[history.length - 1] ?? '编辑'])
+    setNotice({ tone: 'info', text: `已撤销：${history[history.length - 1] ?? '最近编辑'}` })
+  }
+
+  const redo = () => {
+    dispatchTimeline({ type: 'redo' })
+    const next = future[future.length - 1] ?? '编辑'
+    setFuture((items) => items.slice(0, -1))
+    setHistory((items) => [...items, next])
+    setNotice({ tone: 'info', text: `已重做：${next}` })
+  }
+
+  const clearExportTimers = () => {
+    exportTimers.current.forEach((timer) => window.clearTimeout(timer))
+    exportTimers.current = []
   }
 
   const simulateExport = () => {
+    clearExportTimers()
     setIsExporting(true)
     setExportProgress(12)
     setNotice({ tone: 'info', text: '导出任务已排队。当前为本地预览流程，未调用渲染 worker。' })
-    window.setTimeout(() => setExportProgress(44), 350)
-    window.setTimeout(() => setExportProgress(76), 700)
-    window.setTimeout(() => {
-      setExportProgress(100)
-      setIsExporting(false)
-      setNotice({ tone: 'success', text: '预览导出完成。文件写入需要接入未来的 Go job transport。' })
-    }, 1100)
+    exportTimers.current = [
+      window.setTimeout(() => setExportProgress(44), 350),
+      window.setTimeout(() => setExportProgress(76), 700),
+      window.setTimeout(() => {
+        setExportProgress(100)
+        setIsExporting(false)
+        setNotice({ tone: 'success', text: '预览导出完成。文件写入需要接入未来的 Go job transport。' })
+        exportTimers.current = []
+      }, 1100),
+    ]
   }
 
   const cancelExport = () => {
+    clearExportTimers()
     setIsExporting(false)
     setExportProgress(0)
     setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
@@ -122,6 +168,8 @@ function App() {
     setNotice({ tone: 'success', text: `已将「${template.title}」加入待确认场景。` })
     setStep('scenes')
   }
+
+  useEffect(() => () => clearExportTimers(), [])
 
   const busyAction = (message: string) => {
     setIsBusy(true)
@@ -209,11 +257,11 @@ function App() {
         </aside>
       </main>
 
-      <Timeline currentUs={currentUs} selectedWordId={selectedWordId} selectedOverlayId={selectedOverlayId} onSeek={seek} onSelectOverlay={(id) => { setSelectedOverlayId(id); setStep('scenes') }} />
+      <Timeline timelineState={timelineState} currentUs={currentUs} selectedWordId={selectedWordId} selectedOverlayId={selectedOverlayId} onSeek={seek} onEdit={dispatchTimeline} onMoveItem={moveTimelineItem} onSelectOverlay={(id) => { setSelectedOverlayId(id); setStep('scenes') }} />
 
-      <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={() => { const last = history[history.length - 1]; setHistory(history.slice(0, -1)); setFuture([...future, last]); setNotice({ tone: 'info', text: `已撤销：${last}` }) }}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={() => { const next = future[future.length - 1]; setFuture(future.slice(0, -1)); setHistory([...history, next]); setNotice({ tone: 'info', text: `已重做：${next}` }) }}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => { setStep('export'); simulateExport() }} disabled={isExporting}>{isExporting ? `导出中 ${exportProgress}%` : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={cancelExport}>取消</button>}</div></footer>
+      <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={undo}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={redo}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button ref={importTriggerRef} className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => { setStep('export'); simulateExport() }} disabled={isExporting}>{isExporting ? <><span>导出中 {exportProgress}%</span><span className="sr-only" role="progressbar" aria-label="导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportProgress}>{exportProgress}%</span></> : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={cancelExport}>取消</button>}</div></footer>
 
-      {showImport && <ImportDialog onClose={() => { setShowImport(false); setStep('transcript') }} onCancel={() => { setShowImport(false); setNotice({ tone: 'info', text: '已退出导入向导，当前项目仍可继续编辑。' }) }} />}
+      {showImport && <ImportDialog triggerRef={importTriggerRef} onClose={() => { setShowImport(false); setStep('transcript') }} onCancel={() => { setShowImport(false); setNotice({ tone: 'info', text: '已退出导入向导，当前项目仍可继续编辑。' }) }} />}
       {isBusy && <div className="busy-indicator" role="status"><span className="spinner" />正在准备本地预览…</div>}
     </div>
   )
@@ -230,19 +278,34 @@ function ScenesPanel({ onSelectOverlay }: { onSelectOverlay: (id: string, start:
 function Proposal({ label, time, confidence }: { label: string; time: string; confidence: string }) { return <div className="proposal"><span className="proposal-mark">⌁</span><span><strong>{label}</strong><small>{time}</small></span><span className="confidence">{confidence}</span><button aria-label={`查看${label}`} className="more-button">•••</button></div> }
 function EmptyState({ icon, title, text, action, onAction }: { icon: string; title: string; text: string; action: string; onAction: () => void }) { return <div className="empty-state"><span className="empty-icon">{icon}</span><strong>{title}</strong><p>{text}</p><button className="text-button" onClick={onAction}>{action} →</button></div> }
 
-function Timeline({ currentUs, selectedWordId, selectedOverlayId, onSeek, onSelectOverlay }: { currentUs: number; selectedWordId: string; selectedOverlayId: string; onSeek: (us: number) => void; onSelectOverlay: (id: string) => void }) {
+function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId, onSeek, onEdit, onMoveItem, onSelectOverlay }: { timelineState: EditorState; currentUs: number; selectedWordId: string; selectedOverlayId: string; onSeek: (us: number) => void; onEdit: (action: EditorAction, historyLabel?: string) => void; onMoveItem: (id: 'o1' | 'o2', deltaUs: bigint) => void; onSelectOverlay: (id: string) => void }) {
   const duration = fixtureMeta.duration_us
   const ticks = useMemo(() => Array.from({ length: 11 }, (_, index) => index), [])
-  const [clipLayout, setClipLayout] = useState({ o1: { left: 1, width: 17 }, o2: { left: 33, width: 18 } })
-  const [drag, setDrag] = useState<{ id: 'o1' | 'o2'; mode: 'move' | 'start' | 'end'; startX: number; layout: { left: number; width: number } } | null>(null)
-  const startClipEdit = (event: ReactPointerEvent<HTMLDivElement>, id: 'o1' | 'o2', mode: 'move' | 'start' | 'end') => {
+  const [drag, setDrag] = useState<{ id: 'o1' | 'o2'; mode: 'move' | 'start' | 'end'; startX: number; layout: { left: number; width: number }; baseStartUs: bigint; baseEndUs: bigint } | null>(null)
+  const updateHandleFromKeyboard = (event: ReactKeyboardEvent<HTMLButtonElement>, id: 'o1' | 'o2', edge: 'start' | 'end') => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const step = event.shiftKey ? 250_000n : 33_333n
+    const delta = event.key === 'ArrowLeft' ? -step : step
+    onEdit({ type: 'resize', id, edge, deltaUs: delta }, `${id === 'o1' ? '章节标题' : '关键点卡片'}调整范围`)
+    onSelectOverlay(id)
+  }
+  const itemLayout = (id: 'o1' | 'o2') => {
+    const item = timelineState.items.find((candidate) => candidate.id === id)
+    if (!item) return { left: 0, width: 0 }
+    return { left: Number(item.startUs) / Number(timelineState.durationUs) * 100, width: Number(item.endUs - item.startUs) / Number(timelineState.durationUs) * 100 }
+  }
+  const clipLayout = (id: 'o1' | 'o2') => drag?.id === id ? drag.layout : itemLayout(id)
+  const startClipEdit = (event: ReactPointerEvent<HTMLElement>, id: 'o1' | 'o2', mode: 'move' | 'start' | 'end') => {
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ id, mode, startX: event.clientX, layout: clipLayout[id] })
+    const item = timelineState.items.find((candidate) => candidate.id === id)
+    if (!item) return
+    setDrag({ id, mode, startX: event.clientX, layout: itemLayout(id), baseStartUs: item.startUs, baseEndUs: item.endUs })
   }
-  const updateClipEdit = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const updateClipEdit = (event: ReactPointerEvent<HTMLElement>) => {
     if (!drag) return
-    const track = event.currentTarget.parentElement?.getBoundingClientRect()
+    const track = event.currentTarget.closest('.lane-track')?.getBoundingClientRect()
     if (!track || track.width <= 0) return
     const delta = ((event.clientX - drag.startX) / track.width) * 100
     const minWidth = 4
@@ -252,15 +315,47 @@ function Timeline({ currentUs, selectedWordId, selectedOverlayId, onSeek, onSele
     if (drag.mode === 'end') next.width = Math.max(minWidth, Math.min(100 - drag.layout.left, drag.layout.width + delta))
     setClipLayout((layout) => ({ ...layout, [drag.id]: next }))
   }
-  const finishClipEdit = () => { if (drag) { onSelectOverlay(drag.id); setDrag(null) } }
-  return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线">−</button><span>100%</span><button aria-label="放大时间线">＋</button><button aria-label="时间线设置">⚙</button></div></div><div className="timeline-body"><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && <div className="timeline-clip main-clip" style={{ left: '0%', width: '100%' }}><span>talking-head.mp4</span><i /><i /><i /><i /></div>}{lane === 'overlay' && <div className={`timeline-clip overlay-clip ${selectedOverlayId === 'o1' ? 'is-selected' : ''}`} style={{ left: `${clipLayout.o1.left}%`, width: `${clipLayout.o1.width}%` }} onPointerDown={(event) => startClipEdit(event, 'o1', 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onClick={(event) => { event.stopPropagation(); onSelectOverlay('o1') }} role="button" tabIndex={0} aria-label="章节标题片段，可拖动调整时间"><span>章节标题</span><b className="resize-handle left" onPointerDown={(event) => startClipEdit(event, 'o1', 'start')} /><b className="resize-handle right" onPointerDown={(event) => startClipEdit(event, 'o1', 'end')} /></div>}{lane === 'captions' && <><div className="timeline-clip caption-clip" style={{ left: `${clipLayout.o2.left}%`, width: `${clipLayout.o2.width}%` }} onPointerDown={(event) => startClipEdit(event, 'o2', 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onClick={(event) => { event.stopPropagation(); onSelectOverlay('o2') }} role="button" tabIndex={0} aria-label="关键点卡片片段，可拖动调整时间"><span>关键点卡片</span><b className="resize-handle left" onPointerDown={(event) => startClipEdit(event, 'o2', 'start')} /><b className="resize-handle right" onPointerDown={(event) => startClipEdit(event, 'o2', 'end')} /></div><div className="caption-dots">••••••••••</div></>}{lane === 'sfx' && <div className="timeline-clip sfx-clip" style={{ left: '38%', width: '12%' }}><span>whoosh.wav</span></div>}{lane === 'bgm' && <div className="timeline-clip bgm-clip" style={{ left: '0%', width: '100%' }}><span>轻快课堂 · BGM</span></div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${(selectedWordId === 'w_00001' ? 0.01 : 0.12)})`, width: '7%' }} /></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">10:00 总时长</span></div></section>
+  const finishClipEdit = () => {
+    if (!drag) return
+    const durationUs = timelineState.durationUs
+    const trackWidth = 100
+    const baseLeft = Number(drag.baseStartUs) / Number(durationUs) * trackWidth
+    const baseRight = Number(drag.baseEndUs) / Number(durationUs) * trackWidth
+    const nextRight = drag.layout.left + drag.layout.width
+    const deltaUs = BigInt(Math.round((drag.layout.left - baseLeft) / trackWidth * Number(durationUs)))
+    const resizeDeltaUs = BigInt(Math.round(((drag.mode === 'start' ? drag.layout.left : nextRight) - (drag.mode === 'start' ? baseLeft : baseRight)) / trackWidth * Number(durationUs)))
+    const action: EditorAction = drag.mode === 'move'
+      ? { type: 'drag', id: drag.id, deltaUs }
+      : { type: 'resize', id: drag.id, edge: drag.mode === 'start' ? 'start' : 'end', deltaUs: resizeDeltaUs }
+    onEdit(action, `${drag.id === 'o1' ? '章节标题' : '关键点卡片'}${drag.mode === 'move' ? '移动' : '调整范围'}`)
+    onSelectOverlay(drag.id)
+    setDrag(null)
+  }
+  return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线">−</button><span>100%</span><button aria-label="放大时间线">＋</button><button aria-label="时间线设置">⚙</button></div></div><div className="timeline-body"><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && <div className="timeline-clip main-clip" style={{ left: '0%', width: '100%' }}><span>talking-head.mp4</span><i /><i /><i /><i /></div>}{lane === 'overlay' && <div className={`timeline-clip overlay-clip ${selectedOverlayId === 'o1' ? 'is-selected' : ''}`} style={{ left: `${clipLayout('o1').left}%`, width: `${clipLayout('o1').width}%` }} onPointerDown={(event) => startClipEdit(event, 'o1', 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onClick={(event) => { event.stopPropagation(); onSelectOverlay('o1') }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem('o1', event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem('o1', event.shiftKey ? 250_000n : 33_333n) } }} role="button" tabIndex={0} aria-label="章节标题片段，可拖动调整时间"><span>章节标题</span><button type="button" className="resize-handle left" aria-label="章节标题开始手柄" onPointerDown={(event) => startClipEdit(event, 'o1', 'start')} onKeyDown={(event) => updateHandleFromKeyboard(event, 'o1', 'start')} /><button type="button" className="resize-handle right" aria-label="章节标题结束手柄" onPointerDown={(event) => startClipEdit(event, 'o1', 'end')} onKeyDown={(event) => updateHandleFromKeyboard(event, 'o1', 'end')} /></div>}{lane === 'captions' && <><div className="timeline-clip caption-clip" style={{ left: `${clipLayout('o2').left}%`, width: `${clipLayout('o2').width}%` }} onPointerDown={(event) => startClipEdit(event, 'o2', 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onClick={(event) => { event.stopPropagation(); onSelectOverlay('o2') }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem('o2', event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem('o2', event.shiftKey ? 250_000n : 33_333n) } }} role="button" tabIndex={0} aria-label="关键点卡片片段，可拖动调整时间"><span>关键点卡片</span><button type="button" className="resize-handle left" aria-label="关键点卡片开始手柄" onPointerDown={(event) => startClipEdit(event, 'o2', 'start')} onKeyDown={(event) => updateHandleFromKeyboard(event, 'o2', 'start')} /><button type="button" className="resize-handle right" aria-label="关键点卡片结束手柄" onPointerDown={(event) => startClipEdit(event, 'o2', 'end')} onKeyDown={(event) => updateHandleFromKeyboard(event, 'o2', 'end')} /></div><div className="caption-dots">••••••••••</div></>}{lane === 'sfx' && <div className="timeline-clip sfx-clip" style={{ left: '38%', width: '12%' }}><span>whoosh.wav</span></div>}{lane === 'bgm' && <div className="timeline-clip bgm-clip" style={{ left: '0%', width: '100%' }}><span>轻快课堂 · BGM</span></div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${(selectedWordId === 'w_00001' ? 0.01 : 0.12)})`, width: '7%' }} /></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">10:00 总时长</span></div></section>
 }
 
-function ImportDialog({ onClose, onCancel }: { onClose: () => void; onCancel: () => void }) {
+function ImportDialog({ triggerRef, onClose, onCancel }: { triggerRef: RefObject<HTMLButtonElement | null>; onClose: () => void; onCancel: () => void }) {
   const [progress, setProgress] = useState(0)
   const [started, setStarted] = useState(false)
   const [failed, setFailed] = useState(false)
-  return <div className="modal-backdrop"><div className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title">导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={onCancel}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>拖入视频或音频文件</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => { setFailed(false); setStarted(true); setProgress(35); window.setTimeout(() => setProgress(100), 600) }}>浏览文件</button><button className="text-button fixture-failure-button" onClick={() => { setStarted(true); setFailed(true); setProgress(0) }}>演示错误恢复</button></div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>talking-head.mp4</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy">FIXTURE_IO_ERROR：无法读取示例媒体。</p><button className="text-button" onClick={() => { setFailed(false); setProgress(35); window.setTimeout(() => setProgress(100), 600) }}>重试读取 →</button></> : <><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small></>}</div>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={onCancel}>稍后设置</button><button className="primary-button" onClick={onClose}>{started && progress < 100 ? '继续准备…' : '开始编辑 →'}</button></div></div></div>
+  const closeDialog = () => { onCancel(); window.setTimeout(() => triggerRef.current?.focus(), 0) }
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    dialogRef.current?.querySelector<HTMLElement>('[data-dialog-initial]')?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); closeDialog() }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, select, [tabindex="0"]')].filter((element) => !element.hasAttribute('disabled'))
+      if (!focusable.length) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [])
+  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>拖入视频或音频文件</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => { setFailed(false); setStarted(true); setProgress(35); window.setTimeout(() => setProgress(100), 600) }}>浏览文件</button><button className="text-button fixture-failure-button" onClick={() => { setStarted(true); setFailed(true); setProgress(0) }}>演示错误恢复</button></div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>talking-head.mp4</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy">FIXTURE_IO_ERROR：无法读取示例媒体。</p><button className="text-button" onClick={() => { setFailed(false); setProgress(35); window.setTimeout(() => setProgress(100), 600) }}>重试读取 →</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small></>}</div>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={failed || (started && progress < 100)} onClick={onClose}>{started && progress < 100 ? '继续准备…' : '开始编辑 →'}</button></div></div></div>
 }
 
 export default App

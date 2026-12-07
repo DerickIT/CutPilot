@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import App from './App'
 
 describe('fixture editor workflow', () => {
@@ -14,6 +14,8 @@ describe('fixture editor workflow', () => {
   it('seeks from transcript selection and can recover cleanup state', async () => {
     const user = userEvent.setup()
     render(<App />)
+    await user.click(screen.getByRole('button', { name: '浏览文件' }))
+    await new Promise((resolve) => window.setTimeout(resolve, 650))
     await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
     await user.click(screen.getByRole('button', { name: '选择转写词 欢' }))
     expect(screen.getByRole('img', { name: /预览画面，当前时间/ })).toBeVisible()
@@ -24,14 +26,14 @@ describe('fixture editor workflow', () => {
   })
 
   it('cancels a fixture export with a user visible status', async () => {
-    vi.useFakeTimers()
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const user = userEvent.setup()
     render(<App />)
+    await user.click(screen.getByRole('button', { name: '浏览文件' }))
+    await new Promise((resolve) => window.setTimeout(resolve, 650))
     await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
     await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
     expect(screen.getByRole('button', { name: '取消' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.getByText('已取消导出任务，可以继续编辑。')).toBeVisible()
-    vi.useRealTimers()
   })
 })

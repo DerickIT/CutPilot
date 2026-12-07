@@ -1,4 +1,4 @@
-import projectSnapshot from '../../../fixtures/projects/minimal.json'
+import projectSnapshot from '../../fixtures/projects/minimal.json'
 
 export interface FixtureWord {
   id: string
@@ -45,26 +45,26 @@ const chineseLines = [
 ]
 
 function buildWords(): FixtureWord[] {
-  const words: TranscriptWord[] = []
+  const words: FixtureWord[] = []
   let cursor = 100_000
   let index = 1
   for (const line of chineseLines) {
     for (const char of line) {
       if (char === '，' || char === '。' || char === '、') {
-        cursor += 70_000
+        cursor += 5_000
         continue
       }
       words.push({
         id: `w_${String(index).padStart(5, '0')}`,
         text: char,
         start_us: cursor,
-        end_us: cursor + 260_000,
+        end_us: cursor + 45_000,
         confidence: index % 11 === 0 ? 0.81 : 0.97,
       })
-      cursor += 280_000
+      cursor += 55_000
       index += 1
     }
-    cursor += 250_000
+    cursor += 25_000
   }
   return words
 }
