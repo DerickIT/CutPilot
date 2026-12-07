@@ -1,0 +1,106 @@
+# CutPilot project self-checklist
+
+This is the shared progress ledger for every agent. It is deliberately separate from the roadmap: the roadmap describes intended milestones, while this file records evidence that exists in the repository.
+
+## Status key
+
+- `[x]` complete and evidenced on a commit reachable from the integration branch;
+- `[~]` in progress or implemented only in a dirty worktree;
+- `[ ]` not started;
+- `[!]` blocked or rejected, with the reason recorded in the Notes column.
+
+Never mark an item `[x]` from a design document alone. Link the evidence file, test output, spike result, or merged commit. Every agent must update the relevant row before handing work back.
+
+## Current checkpoint
+
+| Field | Value |
+| --- | --- |
+| Product baseline | `0.2.0` starter / pre-M0 |
+| Integration branch | `main` |
+| Last domain checkpoint | `ed54282` (`feat(domain): add atomic turns and source timeline mapping`) |
+| Current worktree | Dirty: governance/documentation changes and agent worktrees are present; domain changes are committed |
+| Current owner | Check `git status --short --branch` before editing |
+| Next integration decision | Select a worktree/branch and integrate domain + UI S0 slices separately |
+
+The checkpoint is updated whenever an agent completes a task. If the worktree is dirty, record the exact dirty paths and do not call the result a release or a clean baseline.
+
+## Governance and continuity
+
+| ID | Item | Status | Evidence / next action |
+| --- | --- | --- | --- |
+| GOV-01 | Read `AGENTS.md`, the assigned task brief, applicable ADRs, and contracts before coding | `[x]` | `AGENTS.md`; required workflow |
+| GOV-02 | Formal ADR index and accepted decisions are discoverable | `[x]` | `docs/architecture/DECISIONS.md`; `docs/decisions/0001-0007` |
+| GOV-03 | Every task records owner, branch, baseline commit, affected paths, assumptions, risks, and acceptance tests | `[~]` | Update `docs/coordination/HANDOFF.md`; enforce in next task |
+| GOV-04 | Shared schema/CI/root-config changes use RFC and integration review | `[x]` | `docs/coordination/RFC-template.md`; `docs/coordination/OWNERSHIP.md` |
+| GOV-05 | Each merged milestone has a completed checklist snapshot and exact test evidence | `[ ]` | Add milestone evidence under `docs/verification/results/` |
+
+## Product and architecture
+
+| ID | Item | Status | Evidence / next action |
+| --- | --- | --- | --- |
+| ARCH-01 | Go is canonical state; React is a projection; typed Ops are the mutation boundary | `[x]` | ADR-0004; `AGENTS.md` |
+| ARCH-02 | Multi-source assets, provenance, source/timeline mapping, and explicit gap semantics are defined | `[x]` | ADR-0006 |
+| ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
+| ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
+| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Codex task: store, migrations, snapshot/replay tests |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[ ]` | Define shared job contract and recovery tests |
+| ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
+| ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
+
+## Domain and media
+
+| ID | Item | Status | Evidence / next action |
+| --- | --- | --- | --- |
+| DOM-01 | IO-free state types and validation | `[x]` | Commit `ed54282`; `internal/domain/types.go` |
+| DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ed54282`; `internal/domain/reducer.go` and tests |
+| DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ed54282`; `internal/domain/mapping.go` and tests |
+| DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ed54282` |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[ ]` | Implement under owned `internal/media/**` |
+| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[ ]` | S0-06 evidence and optional media tests |
+| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[ ]` | Add fixtures and recovery tests |
+| MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
+
+## Client and renderer
+
+| ID | Item | Status | Evidence / next action |
+| --- | --- | --- | --- |
+| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[ ]` | S0-01 result; use official generator in a temp directory |
+| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
+| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Review frontend integration before marking complete |
+| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend tests and review checklist |
+| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[ ]` | Add transport RFC after official spike |
+| RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
+| RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
+| RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |
+| RENDER-04 | Safe `.motion` import/render profile is proven only on permitted samples | `[ ]` | S0-03/S0-04/S0-12 evidence |
+
+## Cloud TTS and privacy
+
+| ID | Item | Status | Evidence / next action |
+| --- | --- | --- | --- |
+| TTS-01 | Cloud TTS is opt-in and separate from ASR | `[x]` | ADR-0007; `docs/contracts/tts.protocol.md` |
+| TTS-02 | Consent, provider allowlist, bounded text, cancellation, timeout, and redacted logs | `[ ]` | Implement adapter contract and tests |
+| TTS-03 | Successful TTS creates a traceable local audio asset through a normal Turn | `[ ]` | Add audio asset/placement Ops and job integration |
+| TTS-04 | Declined/failed TTS leaves offline editing and local export usable | `[ ]` | Acceptance test N |
+
+## Versioning and release
+
+| ID | Item | Status | Evidence / next action |
+| --- | --- | --- | --- |
+| REL-01 | Product, project schema, protocol, template, and renderer versions are distinct | `[x]` | `docs/VERSIONING.md` |
+| REL-02 | Root version and package version are synchronized by a checked release procedure | `[x]` | `VERSION`, `scripts/check-version.mjs`, `package.json#check:version`, CI governance job |
+| REL-03 | Changelog and release notes identify user-visible behavior and migration needs | `[ ]` | Add `CHANGELOG.md` at first release candidate |
+| REL-04 | CI runs required Go checks and clearly labels optional frontend/media/Windows checks | `[ ]` | Update `.github/workflows/ci.yml` after package setup |
+| REL-05 | A release is cut only from a clean, tested commit with checklist snapshot | `[ ]` | Add release checklist and tag procedure |
+
+## Agent completion protocol
+
+Before stopping, every agent must:
+
+1. run `git status --short --branch` and record the baseline plus dirty paths;
+2. update the rows it touched and link exact evidence;
+3. run the checks required by the task, recording skipped checks and why;
+4. leave a conventional commit or clearly state why the work remains uncommitted;
+5. update `docs/coordination/HANDOFF.md` with the next checklist IDs, open blockers, and rollback path.
+
+The next agent starts by reading this file, the last relevant commit, the handoff, and the assigned task brief. It must verify the worktree instead of trusting a previous agent's status claim.

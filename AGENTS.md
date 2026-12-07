@@ -8,6 +8,7 @@
 
 ## Mandatory workflow
 - Before coding: read this file, ADRs, contracts, and your assigned task brief. State assumptions, affected paths, acceptance tests, risks.
+- Before coding: read `docs/PROJECT-CHECKLIST.md`, inspect the last relevant commit and `git status --short --branch`, and record the checklist IDs and baseline commit for the task.
 - One task = one Git worktree/branch = one PR. Use conventional commits `feat(domain): ...`, `fix(render): ...`.
 - Never change unowned paths; request an interface change via `docs/coordination/RFC-template.md` and an interface PR first.
 - Implement thin vertical slices. Add tests and an example fixture before claiming feature complete.
@@ -38,4 +39,5 @@
 - Claude owns UI/UX and workflow (see `docs/coordination/OWNERSHIP.md`). Codex owns Go domain/media/task workers. Shared schemas and ADRs require dedicated integration PR and explicit review.
 - Avoid simultaneous writes to go.mod, pnpm-lock.yaml, generated bindings, schemas, and root config.
 - Use `docs/coordination/HANDOFF.md` for contract compatibility, test evidence, open blockers.
+- Update `docs/PROJECT-CHECKLIST.md` and `docs/coordination/HANDOFF.md` before handing work to another agent. Mark implementation complete only with evidence on a commit; distinguish committed work from dirty-worktree work.
 - For every PR, provide: what/why; file list; user scenario; tests and outputs; performance/token impacts; rollback; follow-up.

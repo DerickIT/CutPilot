@@ -21,17 +21,17 @@ See `scripts/bootstrap-windows.ps1` for non-destructive environment verification
 
 ## Principles
 
-- Go owns project state, SQLite persistence (later), media job orchestration, and security boundary.
+- Go owns project state, the revisioned persistence/recovery boundary, media job orchestration, and security boundary. The first usable editing slice requires a minimal transactional store; richer storage and compaction can follow.
 - TypeScript/React owns UI only; Node render worker executes **trusted/explicitly authorized** templates offline in constrained environment.
 - Agent proposes typed Ops; validated session atomically commits a Turn. No arbitrary shell, paths, network or executable Skill access.
 - User-facing edit model: transcript + scenes + simple timeline; canonical state is a serialized ordered edit model.
 - Template sources: own Remotion components, MotionGit `.motion` adapter (after compatibility spikes), optional HyperFrames (later).
-- LLM cost and render time are accounted per task. Source audio/video stays local except opt-in ASR; cloud LLM receives minimum necessary excerpts.
+- LLM, TTS, and render costs are accounted per task. Source audio/video stays local; any cloud operation is opt-in and bounded. Cloud TTS is separate from ASR and is not required for offline editing or local export.
 
 ## Status
 
 - ✅ Go domain types, deterministic apply, validation tests, CLI doctor.
 - ✅ schemas, manifests, policies, PR boundaries, CI baseline, task briefs.
-- ⏳ Wails/React frontend, SQLite event log, ASR, renderer, FFmpeg pipeline, MotionGit adapter: not implemented.
+- ⏳ Wails/React frontend, transactional project store, ASR, cloud TTS adapter, renderer, FFmpeg pipeline, MotionGit adapter: not implemented. The accepted contracts and M1 recovery behavior are documented in `docs/decisions/0004-0007` and `docs/contracts/tts.protocol.md`.
 
 Never mark a feature completed without acceptance test evidence.
