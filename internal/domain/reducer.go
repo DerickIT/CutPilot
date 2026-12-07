@@ -42,8 +42,11 @@ type Op struct {
 }
 
 type Turn struct {
-	ID  string `json:"id"`
-	Ops []Op   `json:"ops"`
+	ID           string `json:"id"`
+	ProjectID    string `json:"project_id,omitempty"`
+	BaseRevision uint64 `json:"base_revision,omitempty"`
+	Actor        string `json:"actor,omitempty"`
+	Ops          []Op   `json:"ops"`
 }
 
 // Apply is a pure state transition. On failure it returns the original state and no inverse.
@@ -534,6 +537,9 @@ func cloneOverlay(o Overlay) Overlay {
 }
 
 func cloneOverlays(overlays []Overlay) []Overlay {
+	if overlays == nil {
+		return nil
+	}
 	copy := make([]Overlay, 0, len(overlays))
 	for _, overlay := range overlays {
 		copy = append(copy, cloneOverlay(overlay))
