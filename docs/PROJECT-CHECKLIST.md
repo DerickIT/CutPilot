@@ -17,7 +17,7 @@ Never mark an item `[x]` from a design document alone. Link the evidence file, t
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
 | Integration branch | `main` |
-| Last domain checkpoint | `ed54282` (`feat(domain): add atomic turns and source timeline mapping`) |
+| Last domain checkpoint | `ac66ff6` (`feat(domain): enforce project revision turns`) |
 | Current worktree | Dirty: governance/documentation changes and agent worktrees are present; domain changes are committed |
 | Current owner | Check `git status --short --branch` before editing |
 | Next integration decision | Select a worktree/branch and integrate domain + UI S0 slices separately |
@@ -51,10 +51,10 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 
 | ID | Item | Status | Evidence / next action |
 | --- | --- | --- | --- |
-| DOM-01 | IO-free state types and validation | `[x]` | Commit `ed54282`; `internal/domain/types.go` |
-| DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ed54282`; `internal/domain/reducer.go` and tests |
-| DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ed54282`; `internal/domain/mapping.go` and tests |
-| DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ed54282` |
+| DOM-01 | IO-free state types and validation | `[x]` | Commit `ac66ff6` (includes `ed54282`); `internal/domain/types.go` |
+| DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
+| DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
+| DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
 | MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[ ]` | Implement under owned `internal/media/**` |
 | MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[ ]` | S0-06 evidence and optional media tests |
 | MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[ ]` | Add fixtures and recovery tests |
