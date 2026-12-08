@@ -2,12 +2,14 @@
 
 This protocol defines how the integration owner directs Codex, Claude, and any other agent working on CutPilot. It turns the development regulations into an executable command chain. Product decisions still come from accepted ADRs; this file defines assignment, execution, review, and recovery.
 
+The GitHub Project `CutPilotPM` is the external task index. Follow `docs/coordination/PROJECT-MANAGEMENT.md` for Issue, status, PR, and evidence updates. The project board coordinates work; repository documents and merged commits remain authoritative for architecture and completion.
+
 ## 1. Command chain
 
 The repository coordinator is the integration owner unless the current handoff names another owner. The integration owner:
 
 1. selects the next checklist item from the roadmap and current risks;
-2. creates or assigns one task record with a unique Task ID;
+2. creates or assigns one GitHub Issue in `CutPilotPM` and one task record with a unique Task ID;
 3. reserves paths and dependencies in `TASK-REGISTER.md`;
 4. gives the agent a baseline SHA, acceptance evidence, and rollback plan;
 5. reviews the result and either requests changes, records a blocker, or merges it.
@@ -66,6 +68,8 @@ The integration owner reviews the diff against the baseline and checks:
 - the current handoff states what remains and how to roll back.
 
 The owner merges only after these checks pass. After merging, the owner reruns the relevant checks on the integration branch, updates the clean checkpoint SHA, marks the task `MERGED`, and clears its path reservation. If review fails, the task returns to `IN_PROGRESS` with concrete requested changes; it is never marked complete to preserve momentum.
+
+The owner updates the linked Project item only after repository evidence is ready: `Todo` becomes `In progress` at task start, and `Done` is allowed only after the reviewed commit is reachable from `main`, the checklist and handoff identify that commit, and the Issue links the PR and validation output.
 
 ## 6. Recovery of legacy dirty work
 
