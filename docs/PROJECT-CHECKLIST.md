@@ -47,9 +47,9 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-01 | Go is canonical state; React is a projection; typed Ops are the mutation boundary | `[x]` | ADR-0004; `AGENTS.md` |
 | ARCH-02 | Multi-source assets, provenance, source/timeline mapping, and explicit gap semantics are defined | `[x]` | ADR-0006 |
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
-| ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
-| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Blocked: SQLite driver/dependency and migration RFC require integration-owner approval; `internal/store/**` remains empty |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; `go test -race ./...`, package vet, and full vet pass; commit and integration review pending |
+| ARCH-04 | Complete canonical project schema is versioned and validated | `[~]` | Starter schema v1 parser is strict and tested in commit `03f598e`; full canonical schema v2 RFC remains |
+| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[~]` | SQLite design RFC `RFC-SQLITE-001` is drafted; implementation, driver approval, and migration tests remain |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Commit `80fdc03` adds the in-memory registry with focused and race tests; SQLite job recovery remains |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
 | PRODUCT-01 | One talking-head video can drive the primary educational editing flow | `[~]` | ADR-0008 and M1 acceptance defined; import-to-export vertical slice remains |
@@ -64,8 +64,8 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
-| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | PR branch `feat/domain-snapshot` at `640107d`; tests pass, pending integration merge; remains schema v1 starter subset |
-| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Merged in `4cf05de`; fake-runner boundary tests pass; real Windows smoke remains pending |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[x]` | Commit `03f598e`; strict null/case/trailing/unknown-field parsing and deterministic snapshot tests pass; starter schema subset only |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[x]` | Merged in `4cf05de`; fake-runner boundary tests pass; real Windows smoke remains pending |
 | MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Merged probe covers negative source timestamps and rational time base; VFR/rotation/HDR fixture corpus remains |
 | MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Merged probe covers Unicode argument and missing-source checks; relink/multi-asset integration remains |
 | MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
