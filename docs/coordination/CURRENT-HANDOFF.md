@@ -1,13 +1,11 @@
 # Current integration handoff
 
-- Task: `SNAPSHOT-DOMAIN`
-- Baseline commit: `515adbe`
-- Current branch: `feat/domain-snapshot`
-- Resulting code commit: `e06241e feat(domain): add stable schema v1 snapshots`
-- Worktree state: snapshot implementation committed; task evidence update pending
+- Baseline commit: `ff09fd0`
+- Current branch: `docs/agent-development-regulations` (governance branch; not a production integration baseline)
+- Worktree state: dirty legacy root paths; `internal/domain/snapshot.go`, `internal/domain/snapshot_test.go`, `internal/app/**`, `internal/jobs/**`, and `internal/media/**` require new task worktrees and explicit owners
+- Governance commit: `9f0191b` (development regulations; pushed to `origin/docs/agent-development-regulations`, pending reviewed integration)
 - Active task register: `docs/coordination/TASK-REGISTER.md`
 - Risk register: `docs/coordination/RISKS.md`
-- Acceptance: `go test ./...`, `go test -race ./...`, `go vet ./...`, and `git diff --check` passed on this branch
-- Contract boundary: stable JSON for current schema v1 starter subset only; `docs/contracts/project.schema.json` unchanged; no migration or SQLite persistence claimed
-- Next action: integration owner reviews and merges this branch; keep DOM-05 `[~]` until integration branch evidence is recorded
-- Root worktree backend files remain separate and were not edited by this task
+- Next coordination action: assign `SNAPSHOT-DOMAIN`, `APP-TRANSPORT-S0`, `JOB-REGISTRY-S0`, and `MEDIA-FFPROBE-S0`; move each legacy path to a separate task worktree before editing
+- Shared contract changes: none approved in this handoff
+- Do not mark backend or snapshot work verified until it is committed, tested, and reflected in the checklist
