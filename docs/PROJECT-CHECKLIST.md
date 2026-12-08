@@ -48,7 +48,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
 | ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
 | ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Blocked: SQLite driver/dependency and migration RFC require integration-owner approval; `internal/store/**` remains empty |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; package tests, race tests, and vet pass; commit required before `[x]` |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; `go test -race ./...`, package vet, and full vet pass; commit and integration review pending |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
 
@@ -61,9 +61,9 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
 | DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | PR branch `feat/domain-snapshot` at `640107d`; tests pass, pending integration merge; remains schema v1 starter subset |
-| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | PR branch `feat/media-ffprobe-s0` at `8c35b69`; fake-runner tests pass, real ffprobe/Windows spike still required |
-| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Negative source timestamps and rational time base covered in `internal/media/probe_test.go`; VFR/rotation/HDR fixture corpus remains |
-| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Unicode argument and missing-source checks covered in `internal/media/probe_test.go`; relink/multi-asset domain integration remains |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Dirty `internal/media/probe.go` and `probe_test.go`; package race tests and vet pass; commit and real Windows smoke pending |
+| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Negative source timestamps and rational time base covered; VFR/rotation/HDR fixture corpus remains |
+| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Unicode argument and missing-source checks covered; relink/multi-asset integration remains |
 | MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
 
 ## Client and renderer
@@ -74,7 +74,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
 | CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Review frontend integration before marking complete |
 | CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend tests and review checklist |
-| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[ ]` | Add transport RFC after official spike |
+| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[~]` | `internal/app/transport.go` matches Claude's fixture boundary; official Wails adapter and integration review remain |
 | RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
 | RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
 | RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |
