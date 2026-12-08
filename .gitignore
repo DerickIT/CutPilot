@@ -1,11 +1,36 @@
+# CutPilot generated/build output
 .task
-bin
-frontend/dist
-frontend/node_modules
-build/linux/appimage/build
+bin/
+frontend/dist/
+frontend/node_modules/
+*.syso
+
+# Wails generated runtime/build caches
+.wails/
+
+# Generated installers and local build artifacts
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
-# Mobile generated (per-machine; overlays hold absolute paths)
-build/ios/xcode/overlay.json
-build/ios/xcode/gen/
-build/android/overlay.json
-build/android/gen/
+build/windows/nsis/*.exe
+
+# User/project data
+*.cpproj
+cache/
+tmp/
+exports/
+*.motion
+*.mp4
+*.mov
+*.wav
+*.mp3
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+*.pem
+
+# Editor/system files
+.vscode/*.local.json
+.idea/
+.DS_Store
