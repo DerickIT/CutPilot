@@ -19,11 +19,11 @@ Decision state and implementation state are separate: an ADR can be `DECIDED` wh
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
 | Integration branch | `main` |
-| Last clean integration checkpoint | `4cf05de` (`origin/main`, ffprobe S0 merged) |
-| Current branch | `docs/agent-development-regulations` at `00a68cd` (governance branch; not the production integration baseline) |
-| Current worktree | Dirty: governance docs modified; legacy untracked `internal/app/**`, `internal/jobs/**`, and snapshot/media files require explicit recovery or discard |
-| Current owner | Integration owner; verify exact paths with `git status --short --branch` before editing |
-| Next integration decision | Reconcile legacy dirty files in new task worktrees, review snapshot branch, then integrate UI and backend slices separately |
+| Last clean integration checkpoint | `origin/main` at `edfb23c` |
+| Current branch | `feat/wails-integration-s0-final` at `8c32d27` plus Wails commit `dbf0cce` |
+| Current worktree | Clean after Wails build and verification |
+| Current owner | Integration owner |
+| Next integration decision | Review Wails facade/build commit, then approve or keep SQLite RFC `UNKNOWN` before adding `internal/store/**` and `go.mod` persistence changes |
 
 The checkpoint is updated whenever an agent completes a task. If the worktree is dirty, record the exact dirty paths and do not call the result a release or a clean baseline.
 
@@ -74,11 +74,11 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 
 | ID | Item | Status | Evidence / next action |
 | --- | --- | --- | --- |
-| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[ ]` | S0-01 result; use official generator in a temp directory |
-| CLIENT-02 | Fixture-first React/TypeScript UI covers Import â†’ Transcript â†’ Scene â†’ Preview â†’ Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
-| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Review frontend integration before marking complete |
-| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend tests and review checklist |
-| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[~]` | `internal/app/transport.go` matches Claude's fixture boundary; official Wails adapter and integration review remain |
+| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[x]` | Official spike outside CutPilot: Wails `v3.0.0`, WebView2 `158.0.4370.61`, `wails3 doctor` SUCCESS, `wails3 build` PASS, bounded `wails3 dev` startup PASS; evidence recorded in `docs/verification/results/S0-01.md` |
+| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | React UI and Wails build pass; 5 existing Vitest failures remain in model/UI baseline and require separate UI task |
+| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Generated Wails bindings are present; fixture fallback remains; facade is fixture-backed until canonical project service exists |
+| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[~]` | Existing UI tests have baseline failures; separate UI task must repair assertions and states |
+| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[x]` | Wails `dbf0cce` adds generated bindings, React Vite plugin, decimal-string wire DTOs, envelope mapping, and official Wails build |
 | RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
 | RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
 | RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |

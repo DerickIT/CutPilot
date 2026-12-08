@@ -1,5 +1,5 @@
 import { fixtureMeta, fixtureProject, templateCards, type FixtureWord } from './fixture'
-
+import * as WailsService from '../bindings/example.com/cutpilot/internal/app/index.js'
 export type Int64Wire = bigint | number | string
 export type Uint64Wire = bigint | number | string
 
@@ -152,6 +152,25 @@ export interface Transport {
  */
 export interface TransportInvoker {
   invoke(capability: Capability, request: unknown): Promise<unknown> | unknown
+}
+
+export function createGeneratedWailsInvoker(): TransportInvoker {
+  return {
+    invoke(capability, request) {
+      switch (capability) {
+        case 'project_summary': return WailsService.Service.ProjectSummary()
+        case 'get_transcript_range': return WailsService.Service.GetTranscriptRange(request as { range: { start_us: string; end_us: string } })
+        case 'find_words': return WailsService.Service.FindWords(request as { query: string })
+        case 'get_scene_plan': return WailsService.Service.GetScenePlan()
+        case 'get_timeline': return WailsService.Service.GetTimeline()
+        case 'search_templates': return WailsService.Service.SearchTemplates(request as { query: string })
+        case 'get_template_schema': return WailsService.Service.GetTemplateSchema(request as { template_id: string })
+        case 'get_cleanup_proposals': return WailsService.Service.GetCleanupProposals()
+        case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { time_us: string })
+        default: throw new TransportProtocolError(`unsupported Wails capability: ${capability}`)
+      }
+    },
+  }
 }
 
 export interface TransportOptions {
