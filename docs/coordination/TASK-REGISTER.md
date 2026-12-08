@@ -12,3 +12,5 @@ The integration owner maintains this table. An agent reserves paths before editi
 | BACKEND-RECOVERY-S1 | Codex / integration owner | merged in `integration/backend-s1` | `fda287a` ? `9849747` | `internal/domain/snapshot.go`, `internal/domain/snapshot_test.go`, `internal/jobs/registry.go`, `internal/jobs/registry_test.go`, coordination records | `DOM-05`, `ARCH-06`; `ARCH-05` remains open | 76 tests pass; race and vet pass; SQLite remains design-only; no frontend/schema/go.mod changes | `MERGED` |
 
 Register a new row before starting work. Use one row per task and split independent features. If a task changes a shared contract, add its RFC reference and integration owner before implementation.
+
+| UI-COMPONENTS-S1 | Claude Code | pending clean worktree from origin/main@4288422 | 4288422 | rontend/**, docs/ux/**, docs/tasks/CLAUDE-UI-COMPONENTS.md | CLIENT-02, CLIENT-03, CLIENT-04 | Radix primitives + lucide-react + project CSS tokens; no Ant Design/MUI/Tailwind; preserve fixture-only transport seam; existing old UI worktree must be reconciled first | READY |
