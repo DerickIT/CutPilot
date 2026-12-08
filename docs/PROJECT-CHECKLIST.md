@@ -49,7 +49,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
 | ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
 | ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Blocked: SQLite driver/dependency and migration RFC require integration-owner approval; `internal/store/**` remains empty |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; `go test -race ./...`, package vet, and full vet pass; commit and integration review pending |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Recovered `internal/jobs/registry.go` and tests on BACKEND-RECOVERY-S1; `go test ./...`, `go test -race ./...`, and `go vet ./...` pass; persistence/recovery and integration merge remain pending |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
 | PRODUCT-01 | One talking-head video can drive the primary educational editing flow | `[~]` | ADR-0008 and M1 acceptance defined; import-to-export vertical slice remains |
@@ -64,7 +64,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
-| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | PR branch `feat/domain-snapshot` at `640107d`; tests pass, pending integration merge; remains schema v1 starter subset |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Recovered strict parser and roundtrip/rejection tests on BACKEND-RECOVERY-S1; Go test/race/vet pass; schema v1 starter subset remains |
 | MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Merged in `4cf05de`; fake-runner boundary tests pass; real Windows smoke remains pending |
 | MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Merged probe covers negative source timestamps and rational time base; VFR/rotation/HDR fixture corpus remains |
 | MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Merged probe covers Unicode argument and missing-source checks; relink/multi-asset integration remains |
@@ -75,7 +75,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ID | Item | Status | Evidence / next action |
 | --- | --- | --- | --- |
 | CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[ ]` | S0-01 result; use official generator in a temp directory |
-| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
+| CLIENT-02 | Fixture-first React/TypeScript UI covers Import â†’ Transcript â†’ Scene â†’ Preview â†’ Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
 | CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Review frontend integration before marking complete |
 | CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend tests and review checklist |
 | CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[~]` | `internal/app/transport.go` matches Claude's fixture boundary; official Wails adapter and integration review remain |
