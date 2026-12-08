@@ -1,6 +1,13 @@
 # Current integration handoff
 
-- Task ID / user scenario: PRODUCT-DIRECTOR-CLARIFICATION — one teacher talking-head video drives AI-assisted educational editing, motion graphics, and knowledge/citation review
+- Task ID / user scenario: `BACKEND-RECOVERY-S1` â€” recover the backend runtime contracts needed for strict project snapshot import and revision-safe operational jobs on top of `fda287a`.
+- Owner / integration owner: Codex / repository integration owner
+- Branch / worktree / baseline commit / resulting commit: `feat/backend-review-s1` / `D:\Code\OPC\CutPilot-backend-review` / `fda287a` / pending implementation commit
+- Owned paths / excluded paths: `internal/domain/snapshot.go`, `internal/domain/snapshot_test.go`, `internal/jobs/registry.go`, `internal/jobs/registry_test.go`, coordination records and checklist; `internal/app/**` is baseline and requires audit only; frontend, shared schemas, `go.mod`, lockfiles, Wails, and SQLite implementation are excluded.
+- Acceptance: strict snapshot roundtrip and rejection tests pass; jobs registry cancellation/retry/late-worker tests pass; app transport baseline remains compatible; SQLite RFC is retained as design only; `go test ./...`, `go test -race ./...`, `go vet ./...`, and `git diff --check` pass.
+- Risks / rollback: persistence and recovery remain in-memory; real Wails and Windows media checks remain pending. SQLite design is retained at `docs/coordination/RFC-sqlite-persistence.md`; no driver is implemented. Roll back by resetting this task's commit(s) to `fda287a`; do not merge the conflicted full-stack branch wholesale.
+
+- Task ID / user scenario: PRODUCT-DIRECTOR-CLARIFICATION â€” one teacher talking-head video drives AI-assisted educational editing, motion graphics, and knowledge/citation review
 - Owner / integration owner: repository coordinator / integration owner
 - Branch / worktree / baseline commit / resulting commit: `docs/agent-development-regulations` at `00a68cd`; root worktree has governance edits plus legacy untracked files; no resulting commit yet
 - Last clean integration checkpoint: `origin/main` at `4cf05de` (`feat/media-ffprobe-s0` merged); this governance branch is not the production baseline
