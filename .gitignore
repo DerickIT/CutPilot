@@ -1,34 +1,11 @@
-# binaries / build
-/bin/
-/dist/
-/build/bin/
-*.exe
-*.test
-*.out
-node_modules/
-.pnpm-store/
-/frontend/dist/
-/renderer/dist/
-/.wails/
-# user / work data
-*.cpproj/
-*.cpproj
-/cache/
-/tmp/
-/exports/
-*.motion
-*.mp4
-*.mov
-*.wav
-*.mp3
-.env
-.env.*
-!.env.example
-*.key
-*.p12
-*.pfx
-*.pem
-# editor
-.vscode/*.local.json
-.idea/
-.DS_Store
+.task
+bin
+frontend/dist
+frontend/node_modules
+build/linux/appimage/build
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# Mobile generated (per-machine; overlays hold absolute paths)
+build/ios/xcode/overlay.json
+build/ios/xcode/gen/
+build/android/overlay.json
+build/android/gen/
