@@ -74,11 +74,11 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 
 | ID | Item | Status | Evidence / next action |
 | --- | --- | --- | --- |
-| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[ ]` | S0-01 result; use official generator in a temp directory |
-| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
-| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Review frontend integration before marking complete |
-| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend tests and review checklist |
-| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[~]` | `internal/app/transport.go` matches Claude's fixture boundary; official Wails adapter and integration review remain |
+| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[ ]` | Proposed task `WAILS-S0-01`; run official generator in a separate empty directory and record `docs/verification/results/S0-01.md` |
+| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | Frontend feature is merged in `fda287a`; tests/build are blocked locally by missing `frontend/node_modules` |
+| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Frontend transport contract remains fixture-only; official Wails adapter remains pending |
+| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend test/build verification remains pending |
+| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[~]` | Go envelope and nine capability identifiers match `frontend/src/transport-contract.md`; Wails adapter remains pending |
 | RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
 | RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
 | RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |
