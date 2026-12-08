@@ -52,6 +52,9 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; `go test -race ./...`, package vet, and full vet pass; commit and integration review pending |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
+| PRODUCT-01 | One talking-head video can drive the primary educational editing flow | `[~]` | ADR-0008 and M1 acceptance defined; import-to-export vertical slice remains |
+| PRODUCT-02 | AI lesson understanding produces reviewable key knowledge and citation status | `[ ]` | Define shared concept/claim/source contract and fixture; requires RFC before canonical schema change |
+| PRODUCT-03 | AI visual plan produces transcript-anchored educational motion with deterministic fallback | `[ ]` | Add typed scene-plan contract, template fixtures, and preview/export evidence |
 
 ## Domain and media
 
