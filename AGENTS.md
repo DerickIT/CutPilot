@@ -7,10 +7,14 @@
 4. Existing `CutPilot v0.1` is source background archived under `docs/reference/`; conflicts resolved by ADRs in this repo.
 
 ## Mandatory workflow
+- Follow `docs/DEVELOPMENT.md`. It is the binding development regulation for Definition of Ready, vertical slices, spikes, contracts, ownership, Git safety, Definition of Done, and releases.
 - Before coding: read this file, ADRs, contracts, and your assigned task brief. State assumptions, affected paths, acceptance tests, risks.
 - Before coding: read `docs/PROJECT-CHECKLIST.md`, inspect the last relevant commit and `git status --short --branch`, and record the checklist IDs and baseline commit for the task.
+- Before editing, reserve the task and paths in `docs/coordination/TASK-REGISTER.md`; do not edit another active task's owned paths.
 - One task = one Git worktree/branch = one PR. Use conventional commits `feat(domain): ...`, `fix(render): ...`.
+- Ordinary agents must not commit to or push `main`, force-push, delete remote branches, or rewrite shared history. Only the integration owner merges and publishes `main`.
 - Never change unowned paths; request an interface change via `docs/coordination/RFC-template.md` and an interface PR first.
+- Shared contracts, CI, root config, `go.mod`, lockfiles, generated bindings, and schemas require an RFC and integration review before edits.
 - Implement thin vertical slices. Add tests and an example fixture before claiming feature complete.
 - Run `go test ./...`, schema validation (when tool installed), relevant frontend/renderer tests, and lint. Report skipped commands explicitly.
 - Do not silently install dependencies, download executables, modify global Go/Node configuration, or deploy services.
@@ -40,4 +44,5 @@
 - Avoid simultaneous writes to go.mod, pnpm-lock.yaml, generated bindings, schemas, and root config.
 - Use `docs/coordination/HANDOFF.md` for contract compatibility, test evidence, open blockers.
 - Update `docs/PROJECT-CHECKLIST.md` and `docs/coordination/HANDOFF.md` before handing work to another agent. Mark implementation complete only with evidence on a commit; distinguish committed work from dirty-worktree work.
+- Use `docs/coordination/CURRENT-HANDOFF.md` for live state; `HANDOFF.md` is a template only. Never mark an ADR or dirty worktree as implementation evidence.
 - For every PR, provide: what/why; file list; user scenario; tests and outputs; performance/token impacts; rollback; follow-up.
