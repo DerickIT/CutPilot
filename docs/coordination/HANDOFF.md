@@ -1,21 +1,20 @@
-# Sprint 0 UI integration handoff
+# Integration handoff template
 
-- Task ID / owner / branch / commit: S0 UI workflow / Claude Code / `worktree-feat-claude-ui-s0` / baseline `e0cc0b4`; frontend integration `9f8c2f8`; cleanup review follow-up `bb08dfb`; review fixes `f034ec1`.
-- Contract version and changed schemas: Consumes project schema v1 fixture shape and template manifest concepts. No shared schema or Go code changed. Future transport boundary is documented in `frontend/src/transport-contract.md` and remains unimplemented.
-- Files modified: `frontend/**`; this handoff file. The UI package includes Vite/React/TypeScript configuration, fixture adapter, editor model, tests, application components, styles, and local fixture status. The latest UI slice adds per-proposal cleanup review with explicit accept/reject/restore actions, reducer-backed batch actions, and a viewport-safe app shell grid.
+Copy this template to `docs/coordination/CURRENT-HANDOFF.md` for the active handoff. Keep this file stable.
+
+- Task ID / user scenario:
+- Owner / integration owner:
+- Branch / worktree / baseline commit / resulting commit:
+- Owned paths / excluded paths:
+- Checklist IDs changed:
+- Assumptions / dependencies / risks:
+- Contract version, RFC, and changed schemas:
+- Files modified:
 - Behavior implemented vs mocked:
-  - Implemented as local fixture projection: import wizard fields, local/offline status, long Chinese transcript with stable word IDs constrained to the 10 second fixture duration, transcript-to-preview seek/highlight, scenes and chapters projected from reducer timeline state, preview quality selector, five visible lanes, timeline seek, clip pointer drag and resize handles with keyboard focus, typed bigint microsecond reducer edits with undo/redo history, fixture template placement with overlap/range validation, per-proposal cleanup review showing inclusive original text and suggested text with explicit accept/reject/restore actions, reducer-backed batch cleanup actions, media slots, export progress/cancel, and fixture import error/retry/cancel state.
-  - Mocked: media playback, real file selection, Wails lifecycle and bindings, Go Ops/Turn commit, ASR, renderer/FFmpeg, artifact writing, cloud consent submission, and persistent undo log. UI displays `FIXTURE / MOCK` and `Wails transport 尚未连接`.
+- Fixtures and acceptance tests:
 - Tests run with exact output:
-  - `go test ./...` — passed, 3 tests in 2 packages.
-  - `git diff --check` — passed after the review fixes; code review findings were addressed in `f034ec1`.
-  - `node` JSON configuration parse for `frontend/package.json`, `frontend/tsconfig.json` — passed.
-  - Frontend model/App tests were expanded in the current uncommitted changes for template placement, proposal restore, projection validation, and import cancellation; they remain unexecuted until dependencies are available.
-  - `pnpm --dir frontend exec tsc --noEmit` — skipped by environment: `tsc` not found because dependencies are not installed.
-  - `pnpm --dir frontend test -- --run` — skipped by environment: `vitest` not found; pnpm reported `node_modules` missing.
-  - `pnpm --dir frontend build` — skipped by environment: `tsc` not found; no frontend build was produced.
-  - Dependency installation was attempted with `pnpm install --dir frontend --lockfile=false` and was denied by the environment permission classifier; no lockfile was generated and no global configuration was changed.
-- Windows smoke evidence: Node `v24.22.1`, pnpm `10.0.0`, Go `go1.27.4 windows/amd64` observed. Browser screenshot and live Vite smoke were not run because frontend dependencies were unavailable.
-- Memory/export/token benchmarks (if measured): not measured.
-- Security/license implications: no credentials, network calls, source uploads, executable template code, renderer commands, or arbitrary shell text added. Removed external font import to keep the fixture UI offline. Template cards are visibly local/offline fixture examples; no license claim is made.
-- Known unresolved issues and rollback: install dependencies and generate the integration-owned root lockfile in the integration PR; run typecheck/Vitest/build and screenshot review at 1366x768 and 1920x1080; replace frontend-only local reducer projection with official Wails transport after generated shell validation; add real renderer/export recovery evidence; CI frontend job remains integration-owned. Rollback by reverting the UI commits and the handoff updates; shared schemas and Go state remain unchanged. The current follow-up also fixes fixture import/type blockers, export cancellation race, keyboard shortcut propagation, transcript range validation, reducer-backed template/cleanup edits, per-proposal cleanup review, scene/preview projection sync, dialog focus behavior, import cancellation, viewport sizing, and progress semantics.
+- Skipped checks and reason:
+- Windows/spike evidence:
+- Security/license implications:
+- Known unresolved issues and rollback:
+- Exact next task for the next agent:

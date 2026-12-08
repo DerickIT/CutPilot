@@ -5,6 +5,7 @@
   "description": "Root JS workspace scaffolding only, no renderer installed yet",
   "packageManager": "pnpm@10.0.0",
   "scripts": {
-    "test": "echo Workspace packages to be installed after spikes"
+    "test": "echo Workspace packages to be installed after spikes",
+    "check:version": "node scripts/check-version.mjs"
   }
 }
