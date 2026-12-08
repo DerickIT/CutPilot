@@ -1,0 +1,136 @@
+{
+  "protocol_version": 1,
+  "project_summary": {
+    "project_id": "fixture-project",
+    "revision": "3",
+    "duration_us": "10000000",
+    "asset_count": 1,
+    "clip_count": 1,
+    "word_count": 1
+  },
+  "jobs": [
+    {
+      "job_id": "job-analysis-pending",
+      "project_id": "fixture-project",
+      "logical_key": "analysis:fixture-project:3",
+      "kind": "analysis",
+      "source_revision": "3",
+      "status": "pending",
+      "progress": 0,
+      "retry_count": 0,
+      "created_at_us": "3000000",
+      "updated_at_us": "3000000",
+      "started_at_us": null,
+      "finished_at_us": null,
+      "artifact": null,
+      "failure": null,
+      "cancel_requested": false
+    },
+    {
+      "job_id": "job-preview-running",
+      "project_id": "fixture-project",
+      "logical_key": "preview:fixture-project:3:frame-2500000",
+      "kind": "render_preview",
+      "source_revision": "3",
+      "status": "running",
+      "progress": 60,
+      "retry_count": 0,
+      "created_at_us": "3000100",
+      "updated_at_us": "3000200",
+      "started_at_us": "3000150",
+      "finished_at_us": null,
+      "artifact": null,
+      "failure": null,
+      "cancel_requested": false
+    },
+    {
+      "job_id": "job-export-completed",
+      "project_id": "fixture-project",
+      "logical_key": "export:fixture-project:3:rough-cut",
+      "kind": "render_export",
+      "source_revision": "3",
+      "status": "completed",
+      "progress": 100,
+      "retry_count": 0,
+      "created_at_us": "3000300",
+      "updated_at_us": "5000000",
+      "started_at_us": "3000400",
+      "finished_at_us": "5000000",
+      "artifact": {
+        "ref": "artifact://job-export-completed",
+        "digest": "sha256:fixture-export-digest",
+        "source_revision": "3",
+        "metadata": {
+          "format": "mp4",
+          "profile": "rough-cut"
+        }
+      },
+      "failure": null,
+      "cancel_requested": false
+    },
+    {
+      "job_id": "job-probe-failed",
+      "project_id": "fixture-project",
+      "logical_key": "probe:fixture-project:3:main",
+      "kind": "media_probe",
+      "source_revision": "3",
+      "status": "failed",
+      "progress": 20,
+      "retry_count": 0,
+      "created_at_us": "3000500",
+      "updated_at_us": "3000600",
+      "started_at_us": "3000520",
+      "finished_at_us": "3000600",
+      "artifact": null,
+      "failure": {
+        "code": "execution_failed",
+        "message": "the bounded worker operation failed",
+        "retryable": true,
+        "job_id": "job-probe-failed"
+      },
+      "cancel_requested": false
+    },
+    {
+      "job_id": "job-tts-cancelled",
+      "project_id": "fixture-project",
+      "logical_key": "tts:fixture-project:3:opening",
+      "kind": "tts",
+      "source_revision": "3",
+      "status": "cancelled",
+      "progress": 10,
+      "retry_count": 0,
+      "created_at_us": "3000700",
+      "updated_at_us": "3000800",
+      "started_at_us": "3000720",
+      "finished_at_us": "3000800",
+      "artifact": null,
+      "failure": {
+        "code": "cancelled",
+        "message": "operation cancelled",
+        "retryable": false,
+        "job_id": "job-tts-cancelled"
+      },
+      "cancel_requested": true
+    }
+  ],
+  "preview_success": {
+    "ok": true,
+    "data": {
+      "project_id": "fixture-project",
+      "revision": "3",
+      "time_us": "2500000",
+      "format": "png",
+      "mime_type": "image/png",
+      "image_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    }
+  },
+  "preview_stale_revision_failure": {
+    "ok": false,
+    "error": {
+      "code": "stale_revision",
+      "path": "revision",
+      "message": "the requested revision is no longer current",
+      "hint": "refresh project_summary and request a new preview"
+    }
+  }
+}
