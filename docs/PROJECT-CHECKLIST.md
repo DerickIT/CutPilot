@@ -47,8 +47,8 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-02 | Multi-source assets, provenance, source/timeline mapping, and explicit gap semantics are defined | `[x]` | ADR-0006 |
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
 | ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
-| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Codex task: store, migrations, snapshot/replay tests |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[ ]` | Define shared job contract and recovery tests |
+| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Blocked: SQLite driver/dependency and migration RFC require integration-owner approval; `internal/store/**` remains empty |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; package tests, race tests, and vet pass; commit required before `[x]` |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
 
@@ -60,10 +60,10 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
-| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Dirty `internal/domain/snapshot.go` and tests; must be reviewed, committed, and reconciled with schema RFC |
-| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[ ]` | Implement under owned `internal/media/**` |
-| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[ ]` | S0-06 evidence and optional media tests |
-| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[ ]` | Add fixtures and recovery tests |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | PR branch `feat/domain-snapshot` at `640107d`; tests pass, pending integration merge; remains schema v1 starter subset |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | PR branch `feat/media-ffprobe-s0` at `8c35b69`; fake-runner tests pass, real ffprobe/Windows spike still required |
+| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Negative source timestamps and rational time base covered in `internal/media/probe_test.go`; VFR/rotation/HDR fixture corpus remains |
+| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Unicode argument and missing-source checks covered in `internal/media/probe_test.go`; relink/multi-asset domain integration remains |
 | MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
 
 ## Client and renderer
