@@ -93,6 +93,7 @@ export interface TimelineView {
 }
 
 const ZERO: Microseconds = 0n;
+const MAX_SIGNED_INT64: Microseconds = 9_223_372_036_854_775_807n;
 
 function cloneSnapshot(snapshot: TimelineSnapshot): TimelineSnapshot {
   return {
@@ -174,8 +175,12 @@ function clamp(value: Microseconds, min: Microseconds, max: Microseconds): Micro
   return value < min ? min : value > max ? max : value;
 }
 
+function validInt64(value: Microseconds): boolean {
+  return value >= -MAX_SIGNED_INT64 - 1n && value <= MAX_SIGNED_INT64;
+}
+
 function validRange(range: TimeRange, durationUs: Microseconds): boolean {
-  return range.startUs >= ZERO && range.endUs > range.startUs && range.endUs <= durationUs;
+  return validInt64(range.startUs) && validInt64(range.endUs) && range.startUs >= ZERO && range.endUs > range.startUs && range.endUs <= durationUs;
 }
 
 function hasOverlap(candidate: TimelineItem, items: readonly TimelineItem[]): boolean {
@@ -208,8 +213,8 @@ export function createEditorState(input: {
   readonly words?: readonly TranscriptWord[];
   readonly proposals?: readonly CleanupProposal[];
 }): EditorState {
-  if (input.durationUs <= ZERO) {
-    throw new RangeError("durationUs must be positive");
+  if (!validInt64(input.durationUs) || input.durationUs <= ZERO) {
+    throw new RangeError("durationUs must be a positive signed int64 microsecond value");
   }
 
   const items = [...(input.items ?? [])].map((item) => ({ ...item }));
@@ -233,8 +238,15 @@ export function createEditorState(input: {
   const proposals = [...(input.proposals ?? [])].map((proposal) => ({ ...proposal }));
   const proposalIds = new Set<string>();
   for (const proposal of proposals) {
-    if (proposalIds.has(proposal.id) || !wordIds.has(proposal.startWordId) || !wordIds.has(proposal.endWordId)) {
-      throw new RangeError("cleanup proposals must use unique ids and reference transcript words");
+    const startIndex = words.findIndex((word) => word.id === proposal.startWordId);
+    const endIndex = words.findIndex((word) => word.id === proposal.endWordId);
+    if (
+      proposalIds.has(proposal.id) ||
+      startIndex < 0 ||
+      endIndex < 0 ||
+      startIndex > endIndex
+    ) {
+      throw new RangeError("cleanup proposals must use unique ids, valid transcript anchors, and ordered ranges");
     }
     proposalIds.add(proposal.id);
   }

@@ -224,6 +224,20 @@ describe("state validation", () => {
     })).toThrow(RangeError);
   });
 
+  it("enforces signed int64 microseconds and ordered cleanup anchors", () => {
+    const maxInt64 = 9_223_372_036_854_775_807n
+    expect(() => createEditorState({ durationUs: maxInt64 + 1n })).toThrow(RangeError)
+    expect(() => createEditorState({ durationUs: 10n, items: [{ id: "overflow", lane: "main", label: "Overflow", startUs: 0n, endUs: maxInt64 + 1n }] })).toThrow(RangeError)
+    expect(() => createEditorState({
+      durationUs,
+      words: [
+        { id: "later", text: "later", startUs: 2_000_000n, endUs: 3_000_000n },
+        { id: "earlier", text: "earlier", startUs: 1_000_000n, endUs: 1_500_000n },
+      ],
+      proposals: [{ ...proposal, startWordId: "later", endWordId: "earlier" }],
+    })).toThrow(RangeError)
+  })
+
   it("rejects invalid duration and overlapping initial items", () => {
     expect(() => createEditorState({ durationUs: 0n })).toThrow(RangeError);
     expect(() => createEditorState({ durationUs, items: [{ ...items[0], id: "main-1" }, { ...items[1], id: "main-1", lane: "main", startUs: 5_000_000n, endUs: 6_000_000n }] })).toThrow(RangeError);
