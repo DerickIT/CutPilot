@@ -36,7 +36,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | GOV-04 | Shared schema/CI/root-config changes use RFC and integration review | `[x]` | `docs/coordination/RFC-template.md`; `docs/coordination/OWNERSHIP.md` |
 | GOV-05 | Each merged milestone has a completed checklist snapshot and exact test evidence | `[ ]` | Add milestone evidence under `docs/verification/results/` |
 | GOV-06 | Binding development regulations cover ready, done, Git safety, ownership, and release | `[x]` | `docs/DEVELOPMENT.md`, referenced by `AGENTS.md` |
-| GOV-07 | Active tasks reserve paths and record risks/blockers | `[~]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; confirm current backend owner |
+| GOV-07 | Active tasks reserve paths and record risks/blockers | `[~]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; four legacy dirty tasks require reassignment |
 | GOV-08 | Handoff template and live handoff are separate | `[x]` | `docs/coordination/HANDOFF.md`, `docs/coordination/CURRENT-HANDOFF.md` |
 
 ## Product and architecture
