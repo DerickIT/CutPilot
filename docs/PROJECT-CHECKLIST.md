@@ -46,10 +46,9 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-01 | Go is canonical state; React is a projection; typed Ops are the mutation boundary | `[x]` | ADR-0004; `AGENTS.md` |
 | ARCH-02 | Multi-source assets, provenance, source/timeline mapping, and explicit gap semantics are defined | `[x]` | ADR-0006 |
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
-| ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
-| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Codex task: store, migrations, snapshot/replay tests |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[ ]` | Define shared job contract and recovery tests |
-| ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
+| ARCH-04 | Complete canonical project schema is versioned and validated | `[~]` | Starter schema v1 parser is strict and tested in commit `03f598e`; full canonical schema v2 RFC remains |
+| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[~]` | SQLite design RFC `RFC-SQLITE-001` is drafted; implementation, driver approval, and migration tests remain |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Commit `80fdc03` adds the in-memory registry with focused and race tests; SQLite job recovery remains |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
 
 ## Domain and media
@@ -60,7 +59,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
-| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Dirty `internal/domain/snapshot.go` and tests; must be reviewed, committed, and reconciled with schema RFC |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[x]` | Commit `03f598e`; strict null/case/trailing/unknown-field parsing and deterministic snapshot tests pass; starter schema subset only |
 | MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[ ]` | Implement under owned `internal/media/**` |
 | MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[ ]` | S0-06 evidence and optional media tests |
 | MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[ ]` | Add fixtures and recovery tests |
