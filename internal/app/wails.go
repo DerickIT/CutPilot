@@ -599,12 +599,9 @@ func toWireError(err error, path string) wireError {
 }
 
 var _ context.Context
-<<<<<<< HEAD
-=======
 
 // Compatibility aliases keep the preview transport's internal names private
 // while allowing the Wails package to compile on this integration branch.
 type previewFrameTransportRequest = PreviewFrameRequest
 type previewFrameTransportData = PreviewFrameData
 type previewFrameTransportResponse = PreviewFrameResponse
->>>>>>> 1704c5f (feat(app): add revision-aware job transport)

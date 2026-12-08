@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 )
+
 // Preview response limits keep a future renderer from returning unbounded data
 // through the Wails JSON bridge.
 const (
