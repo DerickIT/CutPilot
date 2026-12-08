@@ -19,10 +19,11 @@ Decision state and implementation state are separate: an ADR can be `DECIDED` wh
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
 | Integration branch | `main` |
-| Last clean integration checkpoint | `ff09fd0` (`docs(governance): record latest domain checkpoint`) |
-| Current worktree | Dirty: snapshot and backend slices are in progress; verify exact paths with `git status --short --branch` |
-| Current owner | Check `git status --short --branch` before editing |
-| Next integration decision | Select a worktree/branch and integrate domain + UI S0 slices separately |
+| Last clean integration checkpoint | `4cf05de` (`origin/main`, ffprobe S0 merged) |
+| Current branch | `docs/agent-development-regulations` at `00a68cd` (governance branch; not the production integration baseline) |
+| Current worktree | Dirty: governance docs modified; legacy untracked `internal/app/**`, `internal/jobs/**`, and snapshot/media files require explicit recovery or discard |
+| Current owner | Integration owner; verify exact paths with `git status --short --branch` before editing |
+| Next integration decision | Reconcile legacy dirty files in new task worktrees, review snapshot branch, then integrate UI and backend slices separately |
 
 The checkpoint is updated whenever an agent completes a task. If the worktree is dirty, record the exact dirty paths and do not call the result a release or a clean baseline.
 
@@ -32,11 +33,11 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | --- | --- | --- | --- |
 | GOV-01 | Read `AGENTS.md`, the assigned task brief, applicable ADRs, and contracts before coding | `[x]` | `AGENTS.md`; required workflow |
 | GOV-02 | Formal ADR index and accepted decisions are discoverable | `[x]` | `docs/architecture/DECISIONS.md`; `docs/decisions/0001-0007` |
-| GOV-03 | Every task records owner, branch, baseline commit, affected paths, assumptions, risks, and acceptance tests | `[~]` | Update `docs/coordination/HANDOFF.md`; enforce in next task |
+| GOV-03 | Every task records owner, branch, baseline commit, affected paths, assumptions, risks, and acceptance tests | `[x]` | `docs/coordination/TASK-template.md`; `docs/coordination/AGENT-OPERATING-PROTOCOL.md` |
 | GOV-04 | Shared schema/CI/root-config changes use RFC and integration review | `[x]` | `docs/coordination/RFC-template.md`; `docs/coordination/OWNERSHIP.md` |
 | GOV-05 | Each merged milestone has a completed checklist snapshot and exact test evidence | `[ ]` | Add milestone evidence under `docs/verification/results/` |
 | GOV-06 | Binding development regulations cover ready, done, Git safety, ownership, and release | `[x]` | `docs/DEVELOPMENT.md`, referenced by `AGENTS.md` |
-| GOV-07 | Active tasks reserve paths and record risks/blockers | `[~]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; four legacy dirty tasks require reassignment |
+| GOV-07 | Active tasks reserve paths and record risks/blockers | `[x]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; legacy dirty files are explicitly blocked until recovery |
 | GOV-08 | Handoff template and live handoff are separate | `[x]` | `docs/coordination/HANDOFF.md`, `docs/coordination/CURRENT-HANDOFF.md` |
 
 ## Product and architecture
@@ -61,9 +62,9 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
 | DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | PR branch `feat/domain-snapshot` at `640107d`; tests pass, pending integration merge; remains schema v1 starter subset |
-| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Dirty `internal/media/probe.go` and `probe_test.go`; package race tests and vet pass; commit and real Windows smoke pending |
-| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Negative source timestamps and rational time base covered; VFR/rotation/HDR fixture corpus remains |
-| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Unicode argument and missing-source checks covered; relink/multi-asset integration remains |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Merged in `4cf05de`; fake-runner boundary tests pass; real Windows smoke remains pending |
+| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Merged probe covers negative source timestamps and rational time base; VFR/rotation/HDR fixture corpus remains |
+| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Merged probe covers Unicode argument and missing-source checks; relink/multi-asset integration remains |
 | MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
 
 ## Client and renderer
