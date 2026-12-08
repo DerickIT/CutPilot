@@ -8,6 +8,7 @@
 
 ## Mandatory workflow
 - Follow `docs/DEVELOPMENT.md`. It is the binding development regulation for Definition of Ready, vertical slices, spikes, contracts, ownership, Git safety, Definition of Done, and releases.
+- Follow `docs/coordination/AGENT-OPERATING-PROTOCOL.md` for assignment authority, task states, delegation packets, integration gates, and recovery of legacy dirty work.
 - Before coding: read this file, ADRs, contracts, and your assigned task brief. State assumptions, affected paths, acceptance tests, risks.
 - Before coding: read `docs/PROJECT-CHECKLIST.md`, inspect the last relevant commit and `git status --short --branch`, and record the checklist IDs and baseline commit for the task.
 - Before editing, reserve the task and paths in `docs/coordination/TASK-REGISTER.md`; do not edit another active task's owned paths.

@@ -4,7 +4,7 @@ Formal decisions live in `docs/decisions/*.md`. This file is the current decisio
 
 ## Confirmed
 - Use Go + Wails 3 + React/TS for desktop, Windows 11 first; macOS later. Wails generated files stay based on its **official template**, not handwritten mock API bindings.
-- Primary workflow: talking-head raw footage -> words/cleanup -> scenes/templates -> lightweight timeline -> local render/export.
+- Primary creation input is one teacher talking-head video; AI converts lesson content into reviewable educational scenes, motion graphics, knowledge items, citations, and edits.
 - Full NLE, multi-camera, video generation, remote render, third-party executable skills and full marketplace are out of initial scope.
 - Media stays local by default. Cloud operations require explicit consent and bounded data; cloud TTS is a separate opt-in capability from ASR.
 - Project source of truth is complete Go-owned state and an append-only Turn log; the project snapshot is portable and diffable, and persistence/recovery is required for the first usable editing slice.
@@ -13,7 +13,7 @@ Formal decisions live in `docs/decisions/*.md`. This file is the current decisio
 - **Own Remotion runtime first**. `.motion` packages are accepted only after verified parser/renderer spikes; HyperFrames optional after MVP.
 - The distributed application carries a pinned Remotion runtime and component version; preview and export share that runtime.
 - Unified template catalog; keep Template (executable rendering), Style Pack (visual rules), Skill (agent guidance), Workflow (trusted orchestration) distinct.
-- Three experiences: transcript-first, scene-based, simple five-track timeline; no unrestricted keyframe editor in first release.
+- Three experiences: transcript-first, scene-based, simple five-track timeline; no unrestricted keyframe editor in first release. AI output is a typed, transcript-anchored scene plan with deterministic fallback, and knowledge/citation status remains inspectable and user-reviewable.
 
 ## Engineering contracts
 - Time `int64` microseconds and half-open ranges; rational fps; explicit source PTS mapping.
@@ -32,6 +32,10 @@ Formal decisions live in `docs/decisions/*.md`. This file is the current decisio
 - `0005-turn-revision-and-recovery.md` — atomic Turns, revisions, idempotency, and crash recovery.
 - `0006-source-timeline-and-multi-media.md` — source provenance, mapping, gaps, and multiple assets.
 - `0007-cloud-tts-and-bundled-render-runtime.md` — opt-in TTS and pinned distributed rendering.
+
+## New accepted ADR
+
+- `0008-content-directed-educational-editing.md` — one-video input, AI-directed educational motion, and reviewable knowledge/citation management.
 
 ## Open ADRs that are **not** automatically settled
 - Actual `.motion` supported profiles, signature handling and runtime API: `SPIKES.md`.

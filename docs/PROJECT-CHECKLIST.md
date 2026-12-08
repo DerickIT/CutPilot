@@ -19,10 +19,11 @@ Decision state and implementation state are separate: an ADR can be `DECIDED` wh
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
 | Integration branch | `main` |
-| Last clean integration checkpoint | `ff09fd0` (`docs(governance): record latest domain checkpoint`) |
-| Current worktree | Dirty: snapshot and backend slices are in progress; verify exact paths with `git status --short --branch` |
-| Current owner | Check `git status --short --branch` before editing |
-| Next integration decision | Select a worktree/branch and integrate domain + UI S0 slices separately |
+| Last clean integration checkpoint | `4cf05de` (`origin/main`, ffprobe S0 merged) |
+| Current branch | `docs/agent-development-regulations` at `00a68cd` (governance branch; not the production integration baseline) |
+| Current worktree | Dirty: governance docs modified; legacy untracked `internal/app/**`, `internal/jobs/**`, and snapshot/media files require explicit recovery or discard |
+| Current owner | Integration owner; verify exact paths with `git status --short --branch` before editing |
+| Next integration decision | Reconcile legacy dirty files in new task worktrees, review snapshot branch, then integrate UI and backend slices separately |
 
 The checkpoint is updated whenever an agent completes a task. If the worktree is dirty, record the exact dirty paths and do not call the result a release or a clean baseline.
 
@@ -32,11 +33,11 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | --- | --- | --- | --- |
 | GOV-01 | Read `AGENTS.md`, the assigned task brief, applicable ADRs, and contracts before coding | `[x]` | `AGENTS.md`; required workflow |
 | GOV-02 | Formal ADR index and accepted decisions are discoverable | `[x]` | `docs/architecture/DECISIONS.md`; `docs/decisions/0001-0007` |
-| GOV-03 | Every task records owner, branch, baseline commit, affected paths, assumptions, risks, and acceptance tests | `[~]` | Update `docs/coordination/HANDOFF.md`; enforce in next task |
+| GOV-03 | Every task records owner, branch, baseline commit, affected paths, assumptions, risks, and acceptance tests | `[x]` | `docs/coordination/TASK-template.md`; `docs/coordination/AGENT-OPERATING-PROTOCOL.md` |
 | GOV-04 | Shared schema/CI/root-config changes use RFC and integration review | `[x]` | `docs/coordination/RFC-template.md`; `docs/coordination/OWNERSHIP.md` |
 | GOV-05 | Each merged milestone has a completed checklist snapshot and exact test evidence | `[ ]` | Add milestone evidence under `docs/verification/results/` |
 | GOV-06 | Binding development regulations cover ready, done, Git safety, ownership, and release | `[x]` | `docs/DEVELOPMENT.md`, referenced by `AGENTS.md` |
-| GOV-07 | Active tasks reserve paths and record risks/blockers | `[~]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; four legacy dirty tasks require reassignment |
+| GOV-07 | Active tasks reserve paths and record risks/blockers | `[x]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; legacy dirty files are explicitly blocked until recovery |
 | GOV-08 | Handoff template and live handoff are separate | `[x]` | `docs/coordination/HANDOFF.md`, `docs/coordination/CURRENT-HANDOFF.md` |
 
 ## Product and architecture
@@ -47,10 +48,13 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-02 | Multi-source assets, provenance, source/timeline mapping, and explicit gap semantics are defined | `[x]` | ADR-0006 |
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
 | ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
-| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Codex task: store, migrations, snapshot/replay tests |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[ ]` | Define shared job contract and recovery tests |
+| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Blocked: SQLite driver/dependency and migration RFC require integration-owner approval; `internal/store/**` remains empty |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Dirty `internal/jobs/registry.go` and tests; `go test -race ./...`, package vet, and full vet pass; commit and integration review pending |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
+| PRODUCT-01 | One talking-head video can drive the primary educational editing flow | `[~]` | ADR-0008 and M1 acceptance defined; import-to-export vertical slice remains |
+| PRODUCT-02 | AI lesson understanding produces reviewable key knowledge and citation status | `[ ]` | Define shared concept/claim/source contract and fixture; requires RFC before canonical schema change |
+| PRODUCT-03 | AI visual plan produces transcript-anchored educational motion with deterministic fallback | `[ ]` | Add typed scene-plan contract, template fixtures, and preview/export evidence |
 
 ## Domain and media
 
@@ -60,10 +64,10 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
-| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Dirty `internal/domain/snapshot.go` and tests; must be reviewed, committed, and reconciled with schema RFC |
-| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[ ]` | Implement under owned `internal/media/**` |
-| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[ ]` | S0-06 evidence and optional media tests |
-| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[ ]` | Add fixtures and recovery tests |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | PR branch `feat/domain-snapshot` at `640107d`; tests pass, pending integration merge; remains schema v1 starter subset |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Merged in `4cf05de`; fake-runner boundary tests pass; real Windows smoke remains pending |
+| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Merged probe covers negative source timestamps and rational time base; VFR/rotation/HDR fixture corpus remains |
+| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Merged probe covers Unicode argument and missing-source checks; relink/multi-asset integration remains |
 | MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
 
 ## Client and renderer
@@ -74,7 +78,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | `frontend/**` exists only in agent worktrees; integrate and record screenshot evidence |
 | CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Review frontend integration before marking complete |
 | CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[ ]` | Frontend tests and review checklist |
-| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[ ]` | Add transport RFC after official spike |
+| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[~]` | `internal/app/transport.go` matches Claude's fixture boundary; official Wails adapter and integration review remain |
 | RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
 | RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
 | RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |

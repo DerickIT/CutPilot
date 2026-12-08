@@ -1,37 +1,242 @@
-# CutPilot | AI Talking-Head Video Studio
+# CutPilot
 
-Local-first desktop video editing for spoken educational content. Product decisions: **B / C / B** (lightweight timeline; built-in templates + replaceable user assets + future custom templates; end-to-end educational talking-head videos).
+CutPilot 是面向中文教育内容创作者的本地优先桌面应用。
 
-## What is delivered
+老师只需要提供一条中文口播视频，CutPilot 就会围绕课程内容完成文字整理、知识点提取、引用管理、教学动效编排和视频剪辑。老师可以逐项检查和修改每一条建议，再导出适合教学使用的视频。
 
-This is a **contract-first, runnable Go domain starter**, not a completed Wails editor, media engine, MotionGit renderer, nor a bundled FFmpeg runtime. `go test ./...` runs against stdlib-only domain and demo CLI. `go run ./cmd/cutpilot-cli doctor` checks the bootstrap. Frontend/Wails and rendering integration intentionally require official generator and validated spikes.
+```text
+一条老师口播视频
+        ↓
+文字稿与词级时间
+        ↓
+课程章节、概念、公式和关键知识
+        ↓
+可审核的停顿与剪辑建议
+        ↓
+绑定文字时间的教学动效计划
+        ↓
+字幕、章节卡片、公式、图示和重点强调
+        ↓
+预览、撤销、恢复和本地导出
+```
 
-Read in order: `docs/architecture/DECISIONS.md`, `AGENTS.md`, `docs/ROADMAP.md`, `docs/contracts/project.schema.json`, `docs/contracts/template.schema.json`, `docs/verification/SPIKES.md`.
+## 产品要解决的问题
 
-## Windows 11
+老师通常已经讲完了课程，却还需要花费大量时间完成：
+
+- 删除停顿和口误；
+- 整理课程章节；
+- 校对字幕；
+- 把口头解释变成公式、图示或步骤卡片；
+- 找到并管理关键知识和引用；
+- 让学生更容易看懂重点；
+- 在修改失败或导出中断后恢复项目。
+
+CutPilot 的目标是把这些工作放到同一条可检查的流程中。AI 负责理解课程并提出方案，老师保留最终决定权。
+
+## 预期使用流程
+
+### 1. 导入一条口播视频
+
+导入向导会询问视频、语言、识别方式和画幅。素材默认只保存在本地，不会自动上传。
+
+### 2. 生成文字稿和课程结构
+
+CutPilot 分析媒体并生成带时间的文字记录，识别可能的章节、概念、定义、公式、例题和总结。
+
+### 3. 审核剪辑建议
+
+软件会标出停顿、疑似口误和可压缩区间。每条建议都显示对应文字、时间范围、原因和前后效果。老师可以接受、忽略或编辑它。
+
+删除内容时必须明确选择：
+
+- 后续内容前移并消除空隙；
+- 保留空隙并保持后续时间；
+- 取消操作。
+
+软件不会静默删除口播内容。
+
+### 4. 审核知识点和引用
+
+每个知识项都会记录：
+
+- 它对应的口播文字；
+- 知识类型，例如概念、定义、公式、例题或结论；
+- 使用它的场景；
+- 引用来源和来源状态；
+- 是否已经由老师确认。
+
+来源可以是用户提供、已验证、待审核或暂不可用。未验证的来源不会在导出结果中伪装成已确认引用。
+
+### 5. 生成教学动效
+
+AI 可以根据口播内容提出以下类型的视觉表达：
+
+- 章节标题卡；
+- 公式和变量说明；
+- 重点词高亮；
+- 箭头、标记和 callout；
+- 简单示意图、对比图和时间线；
+- 例题分步卡片；
+- 总结卡片；
+- 与文字同步的字幕和词级强调。
+
+每个动效都绑定到文字时间范围，并记录模板版本、输入知识和审核状态。渲染器只执行受控的版本化组件，不执行模型生成的任意代码或命令。
+
+### 6. 预览和导出
+
+工作区会把文字稿、知识点、场景、预览和简化时间轴连接起来：
+
+```text
+┌──────────────┬──────────────────────────────┬──────────────────┐
+│ 文字稿        │          视频预览            │ 检查器 / AI / 引用 │
+│ 知识点        │                              │                  │
+│ 场景          │       老师正在讲解课程        │ 当前场景属性       │
+├──────────────┴──────────────────────────────┴──────────────────┤
+│ 主视频 │ 动效与图形 │ 字幕 │ 音效 │ 背景音乐                 │
+└────────────────────────────────────────────────────────────────┘
+```
+
+用户看到五组简单轨道：主视频、动效与图形、字幕、音效和背景音乐。内部可以保留更丰富的时间关系，但不会把复杂的专业非线性编辑器直接暴露给第一版用户。
+
+## 主要功能
+
+### 课程理解与编辑
+
+- 中文口播视频导入；
+- 本地媒体分析和代理素材；
+- 本地或手动文字稿；
+- 词级时间和文字到视频的跳转；
+- 章节、场景和课程结构建议；
+- 停顿、口误和文字范围建议；
+- 文字修改、撤销和重做。
+
+### 教学动效
+
+- 标题和章节卡片；
+- 公式、定义和重点知识卡片；
+- 简单图示、对比、流程和图表；
+- 例题步骤和总结卡片；
+- 字幕和词级强调；
+- 可替换的教育风格包和模板。
+
+### 知识与引用管理
+
+- 概念、定义、公式、结论和例题的独立记录；
+- 每条知识关联到原始口播文字；
+- 引用来源、来源摘要和验证状态；
+- 待审核、已确认、已拒绝和不可用状态；
+- 导出前检查未验证来源；
+- 不把未经确认的信息伪装成事实。
+
+### 项目可靠性
+
+- 每次编辑通过类型化操作和原子修订提交；
+- 项目可以复制、重新打开和重新关联移动后的素材；
+- 缓存丢失不会改变编辑含义；
+- 导出中断不会覆盖最新编辑；
+- 旧版本渲染结果不能冒充当前版本；
+- 失败任务可以取消、重试或丢弃。
+
+### 可选云端 TTS
+
+云端 TTS 是独立的可选功能，不是基础剪辑的前提。使用前会展示上传文字范围、服务商、声音、费用信息和取消状态。生成的语音会成为新的本地音频素材，不会覆盖老师原始录音。
+
+没有网络、没有授权或 TTS 失败时，文字编辑、动效编辑和本地导出仍然可用。
+
+## 界面形态
+
+主工作区预计包含：
+
+- 左侧：文字稿、知识点、场景；
+- 中间：视频预览；
+- 右侧：属性、AI 建议和引用状态；
+- 底部：主视频、动效、字幕、音效、背景音乐五组简化时间轴。
+
+第一屏首先引导老师导入视频并等待分析，不会先展示一个空白的复杂时间轴。
+
+## 开发阶段
+
+### M0：基础验证
+
+验证 Windows、Wails、媒体分析、渲染运行时和许可证方案，建立稳定的 Go 域模型和测试基础。
+
+### M1：一条视频完成教育粗剪
+
+老师导入一条中文口播视频，检查课程结构和关键知识，审核至少一条剪辑建议和一条动效建议，修改文字、预览并导出本地 1080p 视频。导出中断后可以恢复编辑并重试。
+
+### M2：AI 教学动效
+
+加入公式、研究、图示和图表组件，建立知识点与引用台账，让一条口播视频可以生成更完整的教学视觉解释。
+
+### M3：编辑代理
+
+支持“删掉这一段停顿”“给这段加公式卡片”“把例题拆成三步”等类型化编辑意图，并在提交前展示计划和变更。
+
+### M4：模板兼容和批量导出
+
+只对经过验证的模板格式提供安全导入和渲染，并加入批量导出、缓存和性能报告。
+
+## 当前状态
+
+仓库目前处于 v0.2 基础建设阶段：
+
+- Go 域模型、修订操作、映射和基础校验已有实现；
+- ffprobe 进程边界和部分媒体安全测试已合并；
+- 产品方向、开发规范、路线图和一条视频驱动的教育编辑 ADR 已写入文档；
+- Wails 正式外壳、React 工作区、事务性项目存储、完整知识/引用协议、AI 场景计划、TTS 适配器和最终渲染流水线仍在开发；
+- 未经验收测试和集成提交的内容不会标记为完成。
+
+请查看 [项目功能自检清单](docs/PROJECT-CHECKLIST.md) 了解每项功能的证据和状态。
+
+## 技术边界
+
+- Go 拥有项目的规范状态，React 只是投影和交互界面；
+- 所有编辑通过类型化操作和原子 Turn 提交；
+- 时间使用带符号的整数微秒，区间为 `[start,end)`；
+- 域模型不依赖 Wails、SQLite、FFmpeg、网络或大模型；
+- UI 不直接读写项目文件，也不直接调用 FFmpeg 或 TTS；
+- 模板必须经过检查、限制资源和允许列表；
+- 不执行任意模板脚本，不运行模型生成的 shell 命令；
+- 本地编辑和本地导出优先，云端能力必须经过明确授权；
+- 预览和导出使用相同的固定组件版本、字体、尺寸、帧率和资源摘要。
+
+## 明确不做的事情
+
+第一版不承诺：
+
+- 复杂多机位非线性编辑；
+- 任意模板 JavaScript 执行；
+- 自动抓取受限素材或绕过授权；
+- 未经验证的自动引用；
+- 生成式视频替换老师的教学内容；
+- 云端渲染和账号系统；
+- 必须联网才能完成基础剪辑。
+
+## 开发与验证
+
+在 Windows 环境中，基础 Go 检查命令为：
 
 ```powershell
-Expand-Archive .\CutPilot-Starter-v0.2.zip -DestinationPath D:\Code\ -Force
-cd D:\Code\CutPilot-Starter-v0.2
 go test ./...
+go test -race ./...
+go vet ./...
 go run ./cmd/cutpilot-cli doctor
 ```
 
-See `scripts/bootstrap-windows.ps1` for non-destructive environment verification; `docs/BOOTSTRAP-WAILS.md` for safely generating the Wails shell in a **temporary directory** and integrating it without overwriting the domain contract. Wails3 CLI and Go requirements must be taken from its current official documentation. No API keys or binaries are distributed in this starter.
+开始任务前请阅读：
 
-## Principles
+1. [AGENTS.md](AGENTS.md)；
+2. [开发规范](docs/DEVELOPMENT.md)；
+3. [Agent 工作协议](docs/coordination/AGENT-OPERATING-PROTOCOL.md)；
+4. [架构决策索引](docs/architecture/DECISIONS.md)；
+5. [项目功能自检清单](docs/PROJECT-CHECKLIST.md)；
+6. [当前交接记录](docs/coordination/CURRENT-HANDOFF.md)。
 
-- Go owns project state, the revisioned persistence/recovery boundary, media job orchestration, and security boundary. The first usable editing slice requires a minimal transactional store; richer storage and compaction can follow.
-- TypeScript/React owns UI only; Node render worker executes **trusted/explicitly authorized** templates offline in constrained environment.
-- Agent proposes typed Ops; validated session atomically commits a Turn. No arbitrary shell, paths, network or executable Skill access.
-- User-facing edit model: transcript + scenes + simple timeline; canonical state is a serialized ordered edit model.
-- Template sources: own Remotion components, MotionGit `.motion` adapter (after compatibility spikes), optional HyperFrames (later).
-- LLM, TTS, and render costs are accounted per task. Source audio/video stays local; any cloud operation is opt-in and bounded. Cloud TTS is separate from ASR and is not required for offline editing or local export.
+每个任务必须使用独立分支和 worktree，记录基线提交、负责路径、验收测试、风险和回滚方式。只有提交已经合并到集成分支并有测试证据时，功能才可以标记为完成。
 
-## Status
+## 版本和许可
 
-- ✅ Go domain types, deterministic apply, validation tests, CLI doctor.
-- ✅ schemas, manifests, policies, PR boundaries, CI baseline, task briefs.
-- ⏳ Wails/React frontend, transactional project store, ASR, cloud TTS adapter, renderer, FFmpeg pipeline, MotionGit adapter: not implemented. The accepted contracts and M1 recovery behavior are documented in `docs/decisions/0004-0007` and `docs/contracts/tts.protocol.md`.
+产品版本、项目 schema、协议、模板和渲染运行时版本分别管理。FFmpeg、Remotion、Wails、字体、模板和外部素材的分发许可必须在发布前单独验证。
 
-Never mark a feature completed without acceptance test evidence.
+当前仓库是开发中的基础版本，不包含生产环境所需的完整第三方运行时、密钥或媒体素材。
