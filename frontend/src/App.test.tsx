@@ -10,6 +10,17 @@ describe('fixture editor workflow', () => {
     expect(fixtureProject.words.every((word) => word.start_us >= 0 && word.end_us > word.start_us && word.end_us <= fixtureMeta.duration_us)).toBe(true)
   })
 
+  it('keeps import progress cancellable and cancels its pending completion', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '浏览文件' }))
+    expect(screen.getByRole('progressbar', { name: '读取本地媒体进度' })).toHaveAttribute('aria-valuenow', '35')
+    await user.click(screen.getByRole('button', { name: '取消读取' }))
+    expect(screen.getByText('已取消读取，可以重新浏览文件。')).toBeVisible()
+    await new Promise((resolve) => window.setTimeout(resolve, 650))
+    expect(screen.queryByRole('progressbar', { name: '读取本地媒体进度' })).not.toBeInTheDocument()
+  })
+
   it('shows import context and explicit fixture status', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
@@ -29,6 +40,20 @@ describe('fixture editor workflow', () => {
     expect(screen.getByText('建议已处理')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '恢复' }))
     expect(screen.getByText('确认 2 项')).toBeVisible()
+  })
+
+  it('adds a template to the fixture timeline and supports undo/redo', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '浏览文件' }))
+    await new Promise((resolve) => window.setTimeout(resolve, 650))
+    await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
+    await user.click(screen.getByRole('button', { name: '＋ 添加到场景' }))
+    expect(screen.getAllByRole('group', { name: /章节标题片段，可拖动调整时间/ })).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: '撤销' }))
+    expect(screen.getAllByRole('group', { name: /章节标题片段，可拖动调整时间/ })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: '重做' }))
+    expect(screen.getAllByRole('group', { name: /章节标题片段，可拖动调整时间/ })).toHaveLength(2)
   })
 
   it('cancels a fixture export with a user visible status', async () => {

@@ -69,10 +69,11 @@ export type EditorAction =
   | { readonly type: "undo" }
   | { readonly type: "redo" }
   | {
-      readonly type: "resolveCleanupProposal";
-      readonly proposalId: string;
-      readonly decision: "accept" | "reject";
-    };
+      readonly type: "resolveCleanupProposals";
+      readonly proposalIds: readonly string[];
+      readonly decision: "accept" | "reject" | "restore";
+    }
+  | { readonly type: "addTimelineItem"; readonly item: TimelineItem };
 
 export interface TimelineItemRect {
   readonly id: string;
@@ -212,8 +213,30 @@ export function createEditorState(input: {
   }
 
   const items = [...(input.items ?? [])].map((item) => ({ ...item }));
-  if (items.some((item) => !validRange(item, input.durationUs) || hasOverlap(item, items))) {
-    throw new RangeError("timeline items must use valid, non-overlapping ranges");
+  const itemIds = new Set<string>();
+  for (const item of items) {
+    if (itemIds.has(item.id) || !validRange(item, input.durationUs) || hasOverlap(item, items)) {
+      throw new RangeError("timeline items must use unique ids and valid, non-overlapping ranges");
+    }
+    itemIds.add(item.id);
+  }
+
+  const words = [...(input.words ?? [])].map((word) => ({ ...word }));
+  const wordIds = new Set<string>();
+  for (const word of words) {
+    if (!validRange(word, input.durationUs) || wordIds.has(word.id)) {
+      throw new RangeError("transcript words must use unique, valid ranges");
+    }
+    wordIds.add(word.id);
+  }
+
+  const proposals = [...(input.proposals ?? [])].map((proposal) => ({ ...proposal }));
+  const proposalIds = new Set<string>();
+  for (const proposal of proposals) {
+    if (proposalIds.has(proposal.id) || !wordIds.has(proposal.startWordId) || !wordIds.has(proposal.endWordId)) {
+      throw new RangeError("cleanup proposals must use unique ids and reference transcript words");
+    }
+    proposalIds.add(proposal.id);
   }
 
   const currentTimeUs = clamp(input.currentTimeUs ?? ZERO, ZERO, input.durationUs);
@@ -222,8 +245,8 @@ export function createEditorState(input: {
     currentTimeUs,
     selectedIds: [],
     items,
-    words: [...(input.words ?? [])].map((word) => ({ ...word })),
-    proposals: [...(input.proposals ?? [])].map((proposal) => ({ ...proposal })),
+    words,
+    proposals,
     past: [],
     future: [],
   };
@@ -258,15 +281,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (!validRange(replacement, state.durationUs) || hasOverlap(replacement, state.items)) return state;
       return withHistory(state, { ...snapshotOf(state), items: replaceItem(state.items, replacement) });
     }
-    case "resolveCleanupProposal": {
-      const proposal = state.proposals.find((candidate) => candidate.id === action.proposalId);
-      if (!proposal) return state;
-      const status: CleanupProposalStatus = action.decision === "accept" ? "accepted" : "rejected";
-      if (proposal.status === status) return state;
-      const proposals = state.proposals.map((candidate) =>
-        candidate.id === proposal.id ? { ...candidate, status } : candidate,
-      );
+    case "resolveCleanupProposals": {
+      const ids = new Set(action.proposalIds);
+      const status: CleanupProposalStatus = action.decision === "accept" ? "accepted" : action.decision === "reject" ? "rejected" : "pending";
+      const proposals = state.proposals.map((proposal) => ids.has(proposal.id) ? { ...proposal, status } : proposal);
       return withHistory(state, { ...snapshotOf(state), proposals });
+    }
+    case "addTimelineItem": {
+      if (!validRange(action.item, state.durationUs) || itemAt(state, action.item.id) || hasOverlap(action.item, state.items)) return state;
+      return withHistory(state, { ...snapshotOf(state), items: [...state.items, { ...action.item }] });
     }
     case "undo": {
       const previous = state.past[state.past.length - 1];

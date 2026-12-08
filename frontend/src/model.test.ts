@@ -128,8 +128,8 @@ describe("editor reducer", () => {
   it("resolves cleanup proposals and supports undo and redo", () => {
     const initial = state();
     const accepted = editorReducer(initial, {
-      type: "resolveCleanupProposal",
-      proposalId: "cleanup-1",
+      type: "resolveCleanupProposals",
+      proposalIds: ["cleanup-1"],
       decision: "accept",
     });
     expect(accepted.proposals[0].status).toBe("accepted");
@@ -143,11 +143,49 @@ describe("editor reducer", () => {
     expect(redone.past).toHaveLength(1);
 
     const rejected = editorReducer(redone, {
-      type: "resolveCleanupProposal",
-      proposalId: "cleanup-1",
+      type: "resolveCleanupProposals",
+      proposalIds: ["cleanup-1"],
       decision: "reject",
     });
     expect(rejected.proposals[0].status).toBe("rejected");
+  });
+
+  it("adds a valid timeline item with history and rejects overlap or invalid ranges", () => {
+    const initial = state();
+    const added = editorReducer(initial, {
+      type: "addTimelineItem",
+      item: { id: "new-overlay", lane: "overlay", label: "New card", startUs: 4_000_000n, endUs: 4_500_000n },
+    });
+    expect(added.items.find((item) => item.id === "new-overlay")).toBeDefined();
+    expect(added.past).toHaveLength(1);
+
+    const overlap = editorReducer(initial, {
+      type: "addTimelineItem",
+      item: { id: "overlap", lane: "overlay", label: "Overlap", startUs: 2_500_000n, endUs: 3_500_000n },
+    });
+    expect(overlap).toBe(initial);
+
+    const invalid = editorReducer(initial, {
+      type: "addTimelineItem",
+      item: { id: "outside", lane: "sfx", label: "Outside", startUs: 9_500_000n, endUs: 10_500_000n },
+    });
+    expect(invalid).toBe(initial);
+  });
+
+  it("restores multiple cleanup proposals without changing unrelated proposals", () => {
+    const initial = createEditorState({ durationUs, items, words, proposals: [proposal, { ...proposal, id: "cleanup-2" }] });
+    const accepted = editorReducer(initial, {
+      type: "resolveCleanupProposals",
+      proposalIds: ["cleanup-1", "cleanup-2"],
+      decision: "accept",
+    });
+    const restored = editorReducer(accepted, {
+      type: "resolveCleanupProposals",
+      proposalIds: ["cleanup-1", "cleanup-2"],
+      decision: "restore",
+    });
+    expect(restored.proposals.map((item) => item.status)).toEqual(["pending", "pending"]);
+    expect(restored.past).toHaveLength(1);
   });
 
   it("does not mutate input state on rejected operations", () => {
@@ -174,8 +212,21 @@ describe("editor reducer", () => {
 });
 
 describe("state validation", () => {
+  it("rejects out-of-range transcript words and dangling proposal anchors", () => {
+    expect(() => createEditorState({
+      durationUs,
+      words: [{ id: "outside", text: "x", startUs: 9_900_000n, endUs: 10_100_000n }],
+    })).toThrow(RangeError);
+    expect(() => createEditorState({
+      durationUs,
+      words,
+      proposals: [{ ...proposal, endWordId: "missing" }],
+    })).toThrow(RangeError);
+  });
+
   it("rejects invalid duration and overlapping initial items", () => {
     expect(() => createEditorState({ durationUs: 0n })).toThrow(RangeError);
+    expect(() => createEditorState({ durationUs, items: [{ ...items[0], id: "main-1" }, { ...items[1], id: "main-1", lane: "main", startUs: 5_000_000n, endUs: 6_000_000n }] })).toThrow(RangeError);
     expect(() =>
       createEditorState({
         durationUs,
