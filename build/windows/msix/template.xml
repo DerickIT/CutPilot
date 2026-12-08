@@ -21,7 +21,7 @@
         PackageDescription="A cutpilot-wails-spike application">
         <Capabilities>
             <Capability Name="runFullTrust" />
-            
+
         </Capabilities>
         <Applications>
             <Application
@@ -30,7 +30,7 @@
                 DisplayName="My Product"
                 ExecutableName="cutpilot-wails-spike.exe"
                 EntryPoint="Windows.FullTrustApplication">
-                
+
             </Application>
         </Applications>
         <Resources>
