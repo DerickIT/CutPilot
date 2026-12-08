@@ -1,14 +1,20 @@
 # Integration handoff template
 
-- Task ID / owner / branch / baseline commit / resulting commit:
-- Worktree status and dirty paths:
+Copy this template to `docs/coordination/CURRENT-HANDOFF.md` for the active handoff. Keep this file stable.
+
+- Task ID / user scenario:
+- Owner / integration owner:
+- Branch / worktree / baseline commit / resulting commit:
+- Owned paths / excluded paths:
 - Checklist IDs changed:
-- Contract version and changed schemas:
+- Assumptions / dependencies / risks:
+- Contract version, RFC, and changed schemas:
 - Files modified:
 - Behavior implemented vs mocked:
+- Fixtures and acceptance tests:
 - Tests run with exact output:
-- Windows smoke evidence:
-- Memory/export/token benchmarks (if measured):
+- Skipped checks and reason:
+- Windows/spike evidence:
 - Security/license implications:
-- Known unresolved issues, blockers, and rollback:
+- Known unresolved issues and rollback:
 - Exact next task for the next agent:

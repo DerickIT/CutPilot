@@ -11,14 +11,16 @@ This is the shared progress ledger for every agent. It is deliberately separate 
 
 Never mark an item `[x]` from a design document alone. Link the evidence file, test output, spike result, or merged commit. Every agent must update the relevant row before handing work back.
 
+Decision state and implementation state are separate: an ADR can be `DECIDED` while its code is `[ ]`; dirty or incomplete code is `[~]`; only committed code with evidence on the integration branch is `[x]` (`VERIFIED`).
+
 ## Current checkpoint
 
 | Field | Value |
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
 | Integration branch | `main` |
-| Last domain checkpoint | `ac66ff6` (`feat(domain): enforce project revision turns`) |
-| Current worktree | Dirty: governance/documentation changes and agent worktrees are present; domain changes are committed |
+| Last clean integration checkpoint | `ff09fd0` (`docs(governance): record latest domain checkpoint`) |
+| Current worktree | Dirty: snapshot and backend slices are in progress; verify exact paths with `git status --short --branch` |
 | Current owner | Check `git status --short --branch` before editing |
 | Next integration decision | Select a worktree/branch and integrate domain + UI S0 slices separately |
 
@@ -33,6 +35,9 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | GOV-03 | Every task records owner, branch, baseline commit, affected paths, assumptions, risks, and acceptance tests | `[~]` | Update `docs/coordination/HANDOFF.md`; enforce in next task |
 | GOV-04 | Shared schema/CI/root-config changes use RFC and integration review | `[x]` | `docs/coordination/RFC-template.md`; `docs/coordination/OWNERSHIP.md` |
 | GOV-05 | Each merged milestone has a completed checklist snapshot and exact test evidence | `[ ]` | Add milestone evidence under `docs/verification/results/` |
+| GOV-06 | Binding development regulations cover ready, done, Git safety, ownership, and release | `[x]` | `docs/DEVELOPMENT.md`, referenced by `AGENTS.md` |
+| GOV-07 | Active tasks reserve paths and record risks/blockers | `[~]` | `docs/coordination/TASK-REGISTER.md`, `TASK-template.md`, `RISKS.md`; four legacy dirty tasks require reassignment |
+| GOV-08 | Handoff template and live handoff are separate | `[x]` | `docs/coordination/HANDOFF.md`, `docs/coordination/CURRENT-HANDOFF.md` |
 
 ## Product and architecture
 
@@ -55,6 +60,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Dirty `internal/domain/snapshot.go` and tests; must be reviewed, committed, and reconciled with schema RFC |
 | MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[ ]` | Implement under owned `internal/media/**` |
 | MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[ ]` | S0-06 evidence and optional media tests |
 | MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[ ]` | Add fixtures and recovery tests |
@@ -90,7 +96,7 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | REL-01 | Product, project schema, protocol, template, and renderer versions are distinct | `[x]` | `docs/VERSIONING.md` |
 | REL-02 | Root version and package version are synchronized by a checked release procedure | `[x]` | `VERSION`, `scripts/check-version.mjs`, `package.json#check:version`, CI governance job |
 | REL-03 | Changelog and release notes identify user-visible behavior and migration needs | `[ ]` | Add `CHANGELOG.md` at first release candidate |
-| REL-04 | CI runs required Go checks and clearly labels optional frontend/media/Windows checks | `[ ]` | Update `.github/workflows/ci.yml` after package setup |
+| REL-04 | CI runs required Go checks and clearly labels optional frontend/media/Windows checks | `[~]` | Go test, race, vet, and version checks are enabled; add labeled optional checks as packages land |
 | REL-05 | A release is cut only from a clean, tested commit with checklist snapshot | `[ ]` | Add release checklist and tag procedure |
 
 ## Agent completion protocol
@@ -103,4 +109,4 @@ Before stopping, every agent must:
 4. leave a conventional commit or clearly state why the work remains uncommitted;
 5. update `docs/coordination/HANDOFF.md` with the next checklist IDs, open blockers, and rollback path.
 
-The next agent starts by reading this file, the last relevant commit, the handoff, and the assigned task brief. It must verify the worktree instead of trusting a previous agent's status claim.
+The next agent starts by reading this file, the last relevant commit, `CURRENT-HANDOFF.md`, the task register, and its task record. It must verify the worktree instead of trusting a previous agent's status claim.
