@@ -42,6 +42,25 @@ describe('fixture editor workflow', () => {
     expect(screen.getByText('确认 2 项')).toBeVisible()
   })
 
+  it('resolves one cleanup proposal and restores it through the shared history', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '浏览文件' }))
+    await new Promise((resolve) => window.setTimeout(resolve, 650))
+    await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
+
+    await user.click(screen.getByRole('button', { name: '接受清理建议：cleanup-pause' }))
+    expect(screen.getByText('已接受')).toBeVisible()
+    expect(screen.getByText('清理建议已确认，原始转写仍保留在版本记录中。')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '撤销' }))
+    expect(screen.getAllByText('待确认')).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: '接受清理建议：cleanup-pause' }))
+    await user.click(screen.getByRole('button', { name: '恢复清理建议：cleanup-pause' }))
+    expect(screen.getAllByText('待确认')).toHaveLength(2)
+  })
+
   it('adds a template to the fixture timeline and supports undo/redo', async () => {
     const user = userEvent.setup()
     render(<App />)

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { fixtureMeta, fixtureProject, templateCards } from './fixture'
+import CleanupReview, { type CleanupDecision } from './CleanupReview'
 import { createEditorState, editorReducer, type EditorAction, type EditorState } from './model'
 import './styles.css'
 
@@ -67,6 +68,10 @@ function App() {
 
   const currentUs = Number(timelineState.currentTimeUs)
   const cleanupResolved = timelineState.proposals.length > 0 && timelineState.proposals.every((proposal) => proposal.status !== 'pending')
+  const suggestedTextByProposal: Readonly<Record<string, string>> = {
+    'cleanup-pause': '大家好，欢迎回到今天的课程。',
+    'cleanup-filler': '这一节我们用一个清晰的例子，理解如何把复杂内容讲得更简单。',
+  }
   const selectedTimelineOverlay = timelineState.items.find((item) => item.id === selectedOverlayId)
   const selectedOverlay = fixtureProject.overlays.find((overlay) => overlay.id === selectedOverlayId)
   const selectedOverlayTitle = selectedTimelineOverlay?.label ?? selectedOverlay?.title ?? '讲清楚复杂问题'
@@ -204,10 +209,15 @@ function App() {
     setActiveTab('scenes')
   }
 
-  const resolveCleanup = (decision: 'accept' | 'reject' | 'restore') => {
+  const resolveCleanup = (proposalIds: readonly string[], decision: CleanupDecision) => {
     const label = decision === 'accept' ? '确认清理建议' : decision === 'reject' ? '拒绝清理建议' : '恢复清理建议'
-    dispatchTimeline({ type: 'resolveCleanupProposals', proposalIds: timelineState.proposals.map((proposal) => proposal.id), decision }, label)
+    const changed = dispatchTimeline({ type: 'resolveCleanupProposals', proposalIds, decision }, `${label}${proposalIds.length === 1 ? `：${proposalIds[0]}` : `（${proposalIds.length} 项）`}`)
+    if (!changed) return
     setNotice({ tone: decision === 'accept' ? 'success' : 'info', text: decision === 'accept' ? '清理建议已确认，原始转写仍保留在版本记录中。' : decision === 'reject' ? '已拒绝清理建议，原始转写保持不变。' : '清理建议已恢复为待确认状态。' })
+  }
+
+  const resolveSingleCleanup = (proposalId: string, decision: CleanupDecision) => {
+    resolveCleanup([proposalId], decision)
   }
 
   useEffect(() => () => clearExportTimers(), [])
@@ -260,8 +270,8 @@ function App() {
               selectedWordId={selectedWordId}
               onSelect={(id, start) => { setSelectedWordId(id); seek(start); }}
               cleanupResolved={cleanupResolved}
-              onResolve={() => resolveCleanup('accept')}
-              onRestore={() => cleanupResolved ? resolveCleanup('restore') : setNotice({ tone: 'info', text: '建议仍保留在待确认区，原始转写没有变化。' })}
+              onResolve={() => resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')}
+              onRestore={() => resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status !== 'pending').map((proposal) => proposal.id), 'restore')}
             />
           ) : <ScenesPanel timelineItems={timelineState.items} onSelectOverlay={(id, start) => { setSelectedOverlayId(id); seek(start) }} />}
           <div className="left-footer"><span className="audio-icon">◉</span><div><strong>talking-head.mp4</strong><small>00:10 · 1080 × 1920</small></div><button className="more-button" aria-label="媒体更多操作">•••</button></div>
@@ -292,7 +302,7 @@ function App() {
         <aside className="right-panel panel">
           <div className="inspector-header"><div><p className="overline">检查器</p><h2>{step === 'scenes' ? '场景与模板' : 'AI 助手'}</h2></div><span className="ai-badge">离线</span></div>
           <div className="assistant-card"><div className="assistant-icon">✦</div><div><strong>保持你的编辑主动权</strong><p>建议会先进入待确认区，不会自动修改原始内容。</p></div></div>
-          <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{cleanupResolved ? 0 : 2}</span></h3><button className="text-button" onClick={() => busyAction('建议列表将在正式 agent transport 接入后更新。')}>查看全部</button></div>{cleanupResolved ? <EmptyState icon="✓" title="没有待处理建议" text="原始转写和版本记录仍然可恢复。" action="查看版本" onAction={() => busyAction('版本历史已打开。')} /> : <><Proposal label="可能的停顿" time="00:02.4 — 00:03.1" confidence="高置信度" /><Proposal label="语气词「嗯」" time="00:05.8 — 00:06.2" confidence="中置信度" /></>}</section>
+          <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{timelineState.proposals.filter((proposal) => proposal.status === 'pending').length}</span></h3><button className="text-button" onClick={() => busyAction('建议列表将在正式 agent transport 接入后更新。')}>查看全部</button></div><CleanupReview proposals={timelineState.proposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>
           <section className="inspector-section"><div className="section-heading"><h3>模板库</h3><button className="text-button" onClick={() => setTemplateFilter('全部')}>管理</button></div><div className="filter-row">{['全部', '标题', '重点', '结构'].map((filter) => <button key={filter} className={templateFilter === filter ? 'filter-chip is-active' : 'filter-chip'} onClick={() => setTemplateFilter(filter)}>{filter}</button>)}</div><div className="template-list">{filteredTemplates.slice(0, 3).map((template) => <button key={template.id} className={`template-card ${selectedTemplate === template.id ? 'is-selected' : ''}`} onClick={() => setSelectedTemplate(template.id)}><span className={`template-thumb ${template.accent}`}><span>{template.category}</span></span><span className="template-info"><strong>{template.title}</strong><small>{template.description}</small><em>离线可用 · {template.slots.length} 个槽位</em></span></button>)}</div><button className="primary-button full-width" onClick={addTemplate}>＋ 添加到场景</button></section>
           <section className="inspector-section compact-section"><div className="section-heading"><h3>媒体槽位</h3><span className="muted-label">1 / 2 已填</span></div><div className="media-slot filled"><span className="media-preview">A</span><span><strong>talking-head.mp4</strong><small>主视频 · 本地</small></span><button aria-label="替换主视频" onClick={() => busyAction('替换媒体会在接入导入 transport 后启用。')}>↗</button></div><div className="media-slot empty"><span className="plus-icon">＋</span><span><strong>添加参考图片</strong><small>可选 · 拖入或浏览</small></span><button aria-label="添加参考图片" onClick={() => busyAction('文件选择会由未来宿主 transport 提供。')}>添加</button></div></section>
         </aside>
@@ -317,8 +327,6 @@ function ScenesPanel({ timelineItems, onSelectOverlay }: { timelineItems: readon
   return <div className="scenes-panel"><div className="chapter-card"><span className="chapter-number">01</span><div><strong>开场与问题</strong><small>00:00 — 00:03</small></div><button aria-label="编辑章节" className="more-button">•••</button></div><div className="chapter-card"><span className="chapter-number muted">02</span><div><strong>拆分步骤</strong><small>00:03 — 00:07</small></div><button aria-label="编辑章节" className="more-button">•••</button></div><div className="scene-list-label">时间线场景</div>{sceneItems.map((item) => <button className="scene-row" key={item.id} onClick={() => onSelectOverlay(item.id, Number(item.startUs))}><span className="scene-thumbnail">✦</span><span><strong>{item.label}</strong><small>{formatTime(Number(item.startUs))} · {formatTime(Number(item.endUs))}</small></span><span className="scene-chevron">›</span></button>)}</div>
 }
 
-function Proposal({ label, time, confidence }: { label: string; time: string; confidence: string }) { return <div className="proposal"><span className="proposal-mark">⌁</span><span><strong>{label}</strong><small>{time}</small></span><span className="confidence">{confidence}</span><button aria-label={`查看${label}`} className="more-button">•••</button></div> }
-function EmptyState({ icon, title, text, action, onAction }: { icon: string; title: string; text: string; action: string; onAction: () => void }) { return <div className="empty-state"><span className="empty-icon">{icon}</span><strong>{title}</strong><p>{text}</p><button className="text-button" onClick={onAction}>{action} →</button></div> }
 
 function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId, onSeek, onEdit, onMoveItem, onSelectOverlay }: { timelineState: EditorState; currentUs: number; selectedWordId: string; selectedOverlayId: string; onSeek: (us: number) => void; onEdit: (action: EditorAction, historyLabel?: string) => void; onMoveItem: (id: string, deltaUs: bigint) => void; onSelectOverlay: (id: string) => void }) {
   const duration = fixtureMeta.duration_us
