@@ -1,6 +1,6 @@
 # Sprint 0 UI integration handoff
 
-- Task ID / owner / branch / commit: S0 UI workflow / Claude Code / `worktree-feat-claude-ui-s0` / baseline `e0cc0b4`; frontend integration `9f8c2f8`; cleanup review follow-up `bb08dfb`.
+- Task ID / owner / branch / commit: S0 UI workflow / Claude Code / `worktree-feat-claude-ui-s0` / baseline `e0cc0b4`; frontend integration `9f8c2f8`; cleanup review follow-up `bb08dfb`; review fixes `f034ec1`.
 - Contract version and changed schemas: Consumes project schema v1 fixture shape and template manifest concepts. No shared schema or Go code changed. Future transport boundary is documented in `frontend/src/transport-contract.md` and remains unimplemented.
 - Files modified: `frontend/**`; this handoff file. The UI package includes Vite/React/TypeScript configuration, fixture adapter, editor model, tests, application components, styles, and local fixture status. The latest UI slice adds per-proposal cleanup review with explicit accept/reject/restore actions, reducer-backed batch actions, and a viewport-safe app shell grid.
 - Behavior implemented vs mocked:
@@ -8,7 +8,7 @@
   - Mocked: media playback, real file selection, Wails lifecycle and bindings, Go Ops/Turn commit, ASR, renderer/FFmpeg, artifact writing, cloud consent submission, and persistent undo log. UI displays `FIXTURE / MOCK` and `Wails transport 尚未连接`.
 - Tests run with exact output:
   - `go test ./...` — passed, 3 tests in 2 packages.
-  - `git diff --check` — passed after the current edits.
+  - `git diff --check` — passed after the review fixes; code review findings were addressed in `f034ec1`.
   - `node` JSON configuration parse for `frontend/package.json`, `frontend/tsconfig.json` — passed.
   - Frontend model/App tests were expanded in the current uncommitted changes for template placement, proposal restore, projection validation, and import cancellation; they remain unexecuted until dependencies are available.
   - `pnpm --dir frontend exec tsc --noEmit` — skipped by environment: `tsc` not found because dependencies are not installed.
