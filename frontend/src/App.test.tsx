@@ -3,8 +3,29 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from './App'
 import { fixtureMeta, fixtureProject } from './fixture'
+import type { Transport } from './transport'
 
 describe('fixture editor workflow', () => {
+  it('shows knowledge and citation review surfaces', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '知识点' }))
+    expect(screen.getByText('复杂内容可以拆成三个步骤')).toBeVisible()
+    expect(screen.getByText('待确认')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '引用' }))
+    expect(screen.getByText('原始转写')).toBeVisible()
+    expect(screen.getByText('需复核')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '助手' }))
+    expect(screen.getByText('视觉建议')).toBeVisible()
+  })
+
+  it('shows a visible transport projection load error', async () => {
+    const transport = { projectSummary: async () => ({ ok: false as const, error: { code: 'unavailable', message: 'Wails facade unavailable' } }) } as unknown as Transport
+    render(<App transport={transport} />)
+    expect(await screen.findByText('Wails facade unavailable')).toBeVisible()
+    expect(screen.getByText('FIXTURE / MOCK')).toBeVisible()
+  })
+
   it('keeps transcript ranges inside the canonical fixture duration', () => {
     expect(fixtureProject.words.length).toBeGreaterThan(100)
     expect(fixtureProject.words.every((word) => word.start_us >= 0 && word.end_us > word.start_us && word.end_us <= fixtureMeta.duration_us)).toBe(true)

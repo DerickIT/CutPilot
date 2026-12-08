@@ -16,7 +16,7 @@ See `src/transport-contract.md` for the read/mutation boundary and `src/transpor
 
 ## Integration status
 
-The adapter is ready to accept an injected runtime invoker, but this checkout does not yet contain a Wails shell, generated bindings, or a concrete Go application facade. The current `App` therefore remains fixture-backed and continues to display `FIXTURE / MOCK` status. Do not add guessed Wails method names to the UI.
+The adapter is ready to accept an injected runtime invoker, and `src/project.ts` maps its validated responses into the App projection. The default `App` remains fixture-backed; an explicitly injected transport loads the project projection and displays `TRANSPORT / PROJECTION` after success. Do not add guessed Wails method names to the UI. Knowledge, citation, and visual proposal panels currently use fixture data until their formal transport contracts exist.
 
 Before wiring a real invoker, the integration layer must publish the generated binding signatures and concrete methods for the nine read capabilities plus `DispatchTurn`. It must also provide a project snapshot refresh API with `project_id` and `revision`, revision-bound job methods for progress/cancel/retry/artifact lookup, and fixed wire formats for microseconds and preview image MIME/encoding. See `src/transport-contract.md` for the frontend boundary.
 
