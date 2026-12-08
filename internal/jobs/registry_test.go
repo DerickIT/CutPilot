@@ -195,6 +195,45 @@ func TestConcurrentRegistryAccess(t *testing.T) {
 	}
 }
 
+func TestLateWorkerCannotFinishRetriedAttempt(t *testing.T) {
+	r := NewRegistry()
+	job, err := r.Create(CreateRequest{Identity: "late-worker", SourceRevision: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	firstDone := make(chan struct{})
+	go func() {
+		defer close(firstDone)
+		_, _ = r.Run(context.Background(), job.ID, func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+	if _, err := r.Cancel(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Retry(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.Run(context.Background(), job.ID, func(context.Context) error { return nil })
+	if err != nil || second.Status != StatusCompleted {
+		t.Fatalf("retry run = %#v, err %v", second, err)
+	}
+	close(release)
+	<-firstDone
+	current, err := r.Get(job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != StatusCompleted || !current.ArtifactCurrent(4) {
+		t.Fatalf("late worker changed current attempt: %#v", current)
+	}
+}
+
 func hasCode(err error, code ErrorCode) bool {
 	var typed Error
 	return errors.As(err, &typed) && typed.Code == code

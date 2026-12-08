@@ -250,9 +250,8 @@ func (r *Registry) Cancel(id string) (Job, error) {
 	})
 }
 
-// Complete stores an artifact and marks a running job complete. An artifact
-// with a mismatching SourceRevision is retained as stale provenance; callers
-// can detect this through ArtifactCurrent.
+// Complete stores an artifact and marks a running job complete. Artifacts must
+// carry the exact source revision captured when the job was created.
 func (r *Registry) Complete(id string, artifact Artifact) (Job, error) {
 	return r.update(id, func(job *Job) error {
 		if job.Status != StatusRunning {
@@ -373,9 +372,9 @@ func transitionError(job *Job, action string) error {
 	return Error{Code: CodeInvalidTransition, Message: fmt.Sprintf("cannot %s job in %s state", action, job.Status), JobID: job.ID}
 }
 
-// Run executes bounded work synchronously, propagating cancellation without
-// creating an unmanaged goroutine. A successful function completes the job;
-// an error records a retryable execution failure.
+// Run executes work under an owned attempt. Cancellation and retry can race
+// with a worker that returns late; the attempt token prevents that worker from
+// completing or failing a newer attempt for the same job.
 func (r *Registry) Run(ctx context.Context, id string, work func(context.Context) error) (Job, error) {
 	if work == nil || ctx == nil {
 		return Job{}, Error{Code: CodeInvalidInput, Message: "context and work are required", JobID: id}
@@ -392,6 +391,11 @@ func (r *Registry) Run(ctx context.Context, id string, work func(context.Context
 		return Job{}, Error{Code: CodeNotFound, Message: "job not found", JobID: id}
 	}
 	job := r.jobs[identity].job
+	if job.Status != StatusRunning {
+		r.mu.Unlock()
+		cancel()
+		return cloneJob(job), Error{Code: CodeCancelled, Message: "job was cancelled before execution", JobID: job.ID}
+	}
 	r.nextToken++
 	token := r.nextToken
 	if r.activeRuns == nil {
@@ -407,28 +411,75 @@ func (r *Registry) Run(ctx context.Context, id string, work func(context.Context
 		r.mu.Unlock()
 		cancel()
 	}()
+
 	if err := runCtx.Err(); err != nil {
-		cancelled, cancelErr := r.Cancel(job.ID)
-		if cancelErr != nil {
-			return Job{}, cancelErr
-		}
-		return cancelled, Error{Code: CodeCancelled, Message: err.Error(), JobID: job.ID}
+		return r.cancelRun(job.ID, token, err.Error())
 	}
 	if err := work(runCtx); err != nil {
 		if runCtx.Err() != nil {
-			cancelled, cancelErr := r.Cancel(job.ID)
-			if cancelErr != nil {
-				return Job{}, cancelErr
-			}
-			return cancelled, Error{Code: CodeCancelled, Message: runCtx.Err().Error(), JobID: job.ID}
+			return r.cancelRun(job.ID, token, runCtx.Err().Error())
 		}
-		failed, failErr := r.Fail(job.ID, Error{Code: CodeExecution, Message: err.Error(), Retryable: true})
-		if failErr != nil {
-			return Job{}, failErr
-		}
-		return failed, err
+		return r.finishRun(job.ID, token, func(current *Job) error {
+			current.Failure = (&Error{Code: CodeExecution, Message: err.Error(), JobID: current.ID, Retryable: true}).clone()
+			current.Status = StatusFailed
+			return nil
+		}, Error{Code: CodeExecution, Message: err.Error(), JobID: job.ID, Retryable: true})
 	}
-	return r.Complete(job.ID, Artifact{Ref: job.ID, SourceRevision: job.SourceRevision})
+	if err := runCtx.Err(); err != nil {
+		return r.cancelRun(job.ID, token, err.Error())
+	}
+	return r.finishRun(job.ID, token, func(current *Job) error {
+		current.Artifact = (&Artifact{Ref: current.ID, SourceRevision: current.SourceRevision}).clone()
+		current.Progress = 100
+		current.Status = StatusCompleted
+		return nil
+	}, nil)
+}
+
+func (r *Registry) finishRun(id string, token uint64, finish func(*Job) error, resultErr error) (Job, error) {
+	r.mu.Lock()
+	identity, ok := r.identityFor(id)
+	if !ok {
+		r.mu.Unlock()
+		return Job{}, Error{Code: CodeNotFound, Message: "job not found", JobID: id}
+	}
+	before := r.jobs[identity].job
+	active, owns := r.activeRuns[before.ID]
+	if !owns || active.token != token || before.Status != StatusRunning {
+		r.mu.Unlock()
+		return cloneJob(before), Error{Code: CodeCancelled, Message: "job attempt is no longer active", JobID: before.ID}
+	}
+	job := before
+	if err := finish(&job); err != nil {
+		r.mu.Unlock()
+		return cloneJob(before), err
+	}
+	r.jobs[identity] = jobRecord{job: job}
+	delete(r.activeRuns, before.ID)
+	r.mu.Unlock()
+	return cloneJob(job), resultErr
+}
+
+func (r *Registry) cancelRun(id string, token uint64, message string) (Job, error) {
+	r.mu.Lock()
+	identity, ok := r.identityFor(id)
+	if !ok {
+		r.mu.Unlock()
+		return Job{}, Error{Code: CodeNotFound, Message: "job not found", JobID: id}
+	}
+	before := r.jobs[identity].job
+	active, owns := r.activeRuns[before.ID]
+	if !owns || active.token != token || before.Status != StatusRunning {
+		r.mu.Unlock()
+		return cloneJob(before), Error{Code: CodeCancelled, Message: message, JobID: before.ID}
+	}
+	job := before
+	job.Status = StatusCancelled
+	r.jobs[identity] = jobRecord{job: job}
+	delete(r.activeRuns, before.ID)
+	r.mu.Unlock()
+	active.cancel()
+	return cloneJob(job), Error{Code: CodeCancelled, Message: message, JobID: job.ID}
 }
 
 func cloneJob(job Job) Job {
