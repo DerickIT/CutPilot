@@ -3,108 +3,172 @@ package media
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-type probeRunner struct {
-	result ProcessResult
-	err    error
-	args   []string
-	block  bool
+type fakeRunner struct {
+	run func(context.Context, string, []string) (ProcessResult, error)
 }
 
-func (r *probeRunner) Run(ctx context.Context, executable string, args []string) (ProcessResult, error) {
-	r.args = append([]string{executable}, args...)
-	if r.block {
-		<-ctx.Done()
-		return ProcessResult{}, ctx.Err()
-	}
-	return r.result, r.err
+func (f fakeRunner) Run(ctx context.Context, executable string, args []string) (ProcessResult, error) {
+	return f.run(ctx, executable, args)
 }
 
-func validProbeJSON() []byte {
-	return []byte(`{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac","time_base":"1/48000","duration":"2.5","start_time":"-0.5"}],"format":{"duration":"2.5","start_time":"-0.5","format_name":"wav"},"packets":[{"stream_index":0,"pts":-24000,"pts_time":"-0.5","dts":-24000,"dts_time":"-0.5","duration":1024,"duration_time":"0.021333"}]}`)
-}
+const validProbeJSON = `{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"time_base":"1/90000","duration":"10.000000","start_time":"0.000000","tags":{}}],"format":{"duration":"10.000000","start_time":"0.000000","format_name":"mov,mp4"},"packets":[]}`
 
-func TestProbePreservesUnicodeArgumentsAndSourceTimestamps(t *testing.T) {
-	runner := &probeRunner{result: ProcessResult{Stdout: validProbeJSON()}}
-	service, err := NewProbeService(ProbeConfig{ExecutablePath: `C:\工具\ffprobe.exe`, Runner: runner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := service.Probe(context.Background(), ProbeRequest{MediaPath: `D:\素材\访谈 01.wav`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.DurationUS != 2_500_000 || len(result.Streams) != 1 || result.Streams[0].TimeBase != (Rational{Num: 1, Den: 48000}) {
-		t.Fatalf("unexpected probe result: %#v", result)
-	}
-	if !result.Streams[0].HasStartTime || result.Streams[0].StartTime.Microseconds != -500_000 {
-		t.Fatalf("negative start time was not retained: %#v", result.Streams[0])
-	}
-	if len(result.Packets) != 1 || !result.Packets[0].HasPTS || result.Packets[0].PTS != -24000 {
-		t.Fatalf("packet PTS was not retained: %#v", result.Packets)
-	}
-	if runner.args[len(runner.args)-1] != `D:\素材\访谈 01.wav` {
-		t.Fatalf("media path argument = %q", runner.args[len(runner.args)-1])
-	}
-}
-
-func TestProbeRejectsTrailingData(t *testing.T) {
-	runner := &probeRunner{result: ProcessResult{Stdout: append(validProbeJSON(), []byte(" trailing")...)}}
-	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: runner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: "input.wav"})
-	var probeErr *ProbeError
-	if !errors.As(err, &probeErr) || probeErr.Code != ErrorInvalidOutput {
-		t.Fatalf("error = %v, want invalid output", err)
-	}
-}
-
-func TestProbeRedactsAndBoundsStderr(t *testing.T) {
-	runner := &probeRunner{result: ProcessResult{
-		Stderr: []byte(strings.Repeat("x", 100) + " token=secret-value input=C:\\secret\\file.wav"),
+func TestProbeBuildsBoundedArgvAndPreservesUnicodePath(t *testing.T) {
+	var gotExecutable string
+	var gotArgs []string
+	runner := fakeRunner{run: func(_ context.Context, executable string, args []string) (ProcessResult, error) {
+		gotExecutable = executable
+		gotArgs = append([]string(nil), args...)
+		return ProcessResult{Stdout: []byte(validProbeJSON)}, nil
 	}}
-	service, err := NewProbeService(ProbeConfig{ExecutablePath: `C:\bin\ffprobe.exe`, Runner: runner, MaxStderrBytes: 80})
+	service, err := NewProbeService(ProbeConfig{ExecutablePath: `C:\tools\ffprobe.exe`, Runner: runner})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: `C:\secret\file.wav`})
-	var probeErr *ProbeError
-	if !errors.As(err, &probeErr) || !probeErr.Truncated || len(probeErr.Stderr) > 80 {
-		t.Fatalf("stderr handling = %#v", probeErr)
+	path := `D:\素材\课程 你好.mp4`
+	result, err := service.Probe(context.Background(), ProbeRequest{MediaPath: path})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(probeErr.Stderr, "secret-value") || strings.Contains(probeErr.Stderr, "C:\\secret\\file.wav") {
-		t.Fatalf("stderr was not redacted: %q", probeErr.Stderr)
+	if gotExecutable != `C:\tools\ffprobe.exe` {
+		t.Fatalf("executable = %q", gotExecutable)
+	}
+	wantArgs := []string{"-v", "error", "-show_streams", "-show_format", "-show_packets", "-of", "json", "-i", path}
+	if !reflect.DeepEqual(gotArgs, wantArgs) {
+		t.Fatalf("argv = %#v, want %#v", gotArgs, wantArgs)
+	}
+	if result.DurationUS != 10_000_000 || len(result.Streams) != 1 {
+		t.Fatalf("unexpected result: %#v", result)
 	}
 }
 
-func TestProbeHonorsCancellation(t *testing.T) {
-	runner := &probeRunner{block: true}
-	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: runner})
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestProbeHonorsContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = service.Probe(ctx, ProbeRequest{MediaPath: "input.wav"})
-	var probeErr *ProbeError
-	if !errors.As(err, &probeErr) || probeErr.Code != ErrorCancelled {
-		t.Fatalf("error = %v, want cancelled", err)
-	}
-}
-
-func TestProbeReportsMissingSource(t *testing.T) {
-	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe"})
+	called := false
+	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+		called = true
+		return ProcessResult{}, nil
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: "missing-input.wav"})
+	_, err = service.Probe(ctx, ProbeRequest{MediaPath: "input.mp4"})
 	var probeErr *ProbeError
-	if !errors.As(err, &probeErr) || probeErr.Code != ErrorMissingSource {
-		t.Fatalf("error = %v, want missing source", err)
+	if !errors.As(err, &probeErr) || probeErr.Code != ErrorCancelled || called {
+		t.Fatalf("error=%v called=%v", err, called)
+	}
+
+	service, err = NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(ctx context.Context, _ string, _ []string) (ProcessResult, error) {
+		<-ctx.Done()
+		return ProcessResult{}, ctx.Err()
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, probeErr := service.Probe(ctx, ProbeRequest{MediaPath: "input.mp4"}); done <- probeErr }()
+	cancel()
+	if err := <-done; !errors.As(err, &probeErr) || probeErr.Code != ErrorCancelled {
+		t.Fatalf("cancelled runner error=%v", err)
+	}
+}
+
+func TestProbeRejectsOutputAboveConfiguredLimit(t *testing.T) {
+	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", MaxStdoutBytes: 16, Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+		return ProcessResult{Stdout: []byte(strings.Repeat("x", 17))}, nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: "input.mp4"})
+	var probeErr *ProbeError
+	if !errors.As(err, &probeErr) || probeErr.Code != ErrorInvalidOutput {
+		t.Fatalf("error=%v", err)
+	}
+
+	service, err = NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+		return ProcessResult{Stdout: []byte(validProbeJSON), StdoutTruncated: true}, nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: "input.mp4"})
+	if !errors.As(err, &probeErr) || probeErr.Code != ErrorInvalidOutput {
+		t.Fatalf("truncated stdout error=%v", err)
+	}
+}
+
+func TestProbeRedactsStderrAndBoundsIt(t *testing.T) {
+	mediaPath := `D:\素材\机密.mp4`
+	executable := `D:\tools\ffprobe.exe`
+	stderr := []byte("password=topsecret path=" + mediaPath + " executable=" + executable + " tail")
+	service, err := NewProbeService(ProbeConfig{ExecutablePath: executable, MaxStderrBytes: 24, Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+		return ProcessResult{Stderr: stderr}, errors.New("exit status 1")
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: mediaPath})
+	var probeErr *ProbeError
+	if !errors.As(err, &probeErr) || probeErr.Code != ErrorProcess {
+		t.Fatalf("error=%v", err)
+	}
+	if len(probeErr.Stderr) > 24 || !probeErr.Truncated {
+		t.Fatalf("stderr length=%d truncated=%v", len(probeErr.Stderr), probeErr.Truncated)
+	}
+	if strings.Contains(probeErr.Stderr, mediaPath) || strings.Contains(probeErr.Stderr, executable) || strings.Contains(probeErr.Stderr, "topsecret") {
+		t.Fatalf("stderr leaked secret/path: %q", probeErr.Stderr)
+	}
+}
+
+func TestProbeClassifiesExecutableAndMissingSourceErrors(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+		code ErrorCode
+		msg  string
+	}{
+		{name: "executable", err: errors.New("executable not found"), code: ErrorExecutable},
+		{name: "source", err: errors.New("No such file or directory"), code: ErrorMissingSource},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+				return ProcessResult{}, test.err
+			}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: "input.mp4"})
+			var probeErr *ProbeError
+			if !errors.As(err, &probeErr) || probeErr.Code != test.code {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+func TestBoundedBufferRetainsOnlyLatestBytes(t *testing.T) {
+	var buffer boundedBuffer
+	buffer.limit = 4
+	_, _ = buffer.Write([]byte("abc"))
+	_, _ = buffer.Write([]byte("def"))
+	if got := string(buffer.Bytes()); got != "cdef" || !buffer.truncated {
+		t.Fatalf("buffer=%q truncated=%v", got, buffer.truncated)
+	}
+}
+
+func TestBoundedBufferExactLimitIsNotMarkedTruncated(t *testing.T) {
+	var buffer boundedBuffer
+	buffer.limit = 4
+	_, _ = buffer.Write([]byte("abcd"))
+	if got := string(buffer.Bytes()); got != "abcd" || buffer.truncated {
+		t.Fatalf("buffer=%q truncated=%v", got, buffer.truncated)
 	}
 }

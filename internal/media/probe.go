@@ -153,7 +153,7 @@ func (s *ProbeService) Probe(ctx context.Context, req ProbeRequest) (ProbeResult
 		return ProbeResult{}, invalidInput("probe service is nil")
 	}
 	mediaPath := req.MediaPath
-	if strings.TrimSpace(mediaPath) == "" {
+	if mediaPath == "" {
 		return ProbeResult{}, invalidInput("media path is empty")
 	}
 	executable := req.ExecutablePath
@@ -206,7 +206,11 @@ func classifyProcessError(err error, stderr string) (ErrorCode, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrorExecutable, ErrExecutable
 	}
-	lower := strings.ToLower(stderr + " " + err.Error())
+	lowerErr := strings.ToLower(err.Error())
+	if strings.Contains(lowerErr, "executable not found") || strings.Contains(lowerErr, "executable file not found") {
+		return ErrorExecutable, ErrExecutable
+	}
+	lower := strings.ToLower(stderr + " " + lowerErr)
 	if strings.Contains(lower, "no such file") || strings.Contains(lower, "does not exist") || strings.Contains(lower, "cannot find the path") {
 		return ErrorMissingSource, ErrMissingSource
 	}
@@ -238,7 +242,7 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	if b.limit <= 0 {
 		return len(p), nil
 	}
-	if len(p) >= b.limit {
+	if len(p) > b.limit {
 		b.truncated = true
 		b.data = append(b.data[:0], p[len(p)-b.limit:]...)
 		return len(p), nil
