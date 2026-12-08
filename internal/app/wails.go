@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"example.com/cutpilot/internal/domain"
+	"example.com/cutpilot/internal/jobs"
 )
 
 // Service is the Wails-facing application facade. It owns a deterministic
@@ -19,6 +20,7 @@ import (
 type Service struct {
 	mu      sync.Mutex
 	project domain.RevisionedState
+	jobs    *jobs.Registry
 }
 
 func NewService() *Service {
@@ -35,7 +37,7 @@ func NewService() *Service {
 	if err != nil {
 		panic(err)
 	}
-	return &Service{project: project}
+	return &Service{project: project, jobs: jobs.NewRegistry()}
 }
 
 type wireError struct {
@@ -597,3 +599,12 @@ func toWireError(err error, path string) wireError {
 }
 
 var _ context.Context
+<<<<<<< HEAD
+=======
+
+// Compatibility aliases keep the preview transport's internal names private
+// while allowing the Wails package to compile on this integration branch.
+type previewFrameTransportRequest = PreviewFrameRequest
+type previewFrameTransportData = PreviewFrameData
+type previewFrameTransportResponse = PreviewFrameResponse
+>>>>>>> 1704c5f (feat(app): add revision-aware job transport)
