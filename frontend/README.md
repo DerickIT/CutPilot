@@ -12,4 +12,18 @@ pnpm --filter @cutpilot/editor-ui build
 
 The UI intentionally has no Wails binding, HTTP client, renderer worker, FFmpeg invocation, or network font dependency. It imports the canonical starter fixture shape from `fixtures/projects/minimal.json` and enriches it in a frontend-only adapter for long transcript and interaction states. Every edit is a local mock projection until the official Wails generated shell and Go transport are integrated.
 
-See `src/transport-contract.md` for the future read/mutation boundary. The frontend must not modify shared schemas or Go-owned project state.
+See `src/transport-contract.md` for the read/mutation boundary and `src/transport.ts` for the validated, fixture-backed adapter seam. The frontend must not modify shared schemas or Go-owned project state.
+
+## Integration status
+
+The adapter is ready to accept an injected runtime invoker, but this checkout does not yet contain a Wails shell, generated bindings, or a concrete Go application facade. The current `App` therefore remains fixture-backed and continues to display `FIXTURE / MOCK` status. Do not add guessed Wails method names to the UI.
+
+Before wiring a real invoker, the integration layer must publish the generated binding signatures and concrete methods for the nine read capabilities plus `DispatchTurn`. It must also provide a project snapshot refresh API with `project_id` and `revision`, revision-bound job methods for progress/cancel/retry/artifact lookup, and fixed wire formats for microseconds and preview image MIME/encoding. See `src/transport-contract.md` for the frontend boundary.
+
+With dependencies installed, the current browser debug path is:
+
+```bash
+pnpm --dir frontend dev
+```
+
+This starts the standalone Vite UI in fixture mode. Desktop debugging remains blocked until the official Wails bootstrap and generated shell are integrated according to `docs/BOOTSTRAP-WAILS.md`.
