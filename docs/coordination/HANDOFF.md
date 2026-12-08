@@ -1,6 +1,6 @@
 # Sprint 0 UI integration handoff
 
-- Task ID / owner / branch / commit: S0 UI workflow / Claude Code / `worktree-feat-claude-ui-s0` / baseline `e0cc0b4`; integration `6fa3161`.
+- Task ID / owner / branch / commit: S0 UI workflow / Claude Code / `worktree-feat-claude-ui-s0` / baseline `e0cc0b4`; frontend integration `9f8c2f8`; this handoff metadata is finalized in the following documentation commit.
 - Contract version and changed schemas: Consumes project schema v1 fixture shape and template manifest concepts. No shared schema or Go code changed. Future transport boundary is documented in `frontend/src/transport-contract.md` and remains unimplemented.
 - Files modified: `frontend/**`; this handoff file. The UI package includes Vite/React/TypeScript configuration, fixture adapter, editor model, tests, application components, styles, and local fixture status.
 - Behavior implemented vs mocked:
