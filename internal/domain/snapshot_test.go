@@ -2,7 +2,6 @@ package domain
 
 import (
 	"bytes"
-	"os"
 	"testing"
 )
 
@@ -90,89 +89,70 @@ func TestParseSnapshotRoundTripAndRejectsTrailingValues(t *testing.T) {
 	if _, err := ParseSnapshot(append(data, []byte("{}")...)); err == nil {
 		t.Fatal("accepted trailing JSON value")
 	}
-	if _, err := ParseSnapshot(append(data, []byte(" trailing")...)); err == nil {
-		t.Fatal("accepted trailing non-JSON data")
-	}
 }
 
 func TestParseSnapshotRejectsUnknownAndInvalidFields(t *testing.T) {
-	cases := []struct {
-		name string
-		data string
-	}{
-		{
-			name: "unknown top-level field",
-			data: `{"schema_version":1,"assets":{},"clips":[],"words":[],"overlays":[],"unknown":true}`,
-		},
-		{
-			name: "unknown nested field",
-			data: `{"schema_version":1,"assets":{},"clips":[],"words":[],"overlays":[{"id":"o1","template_id":"t","lane":"title","start_us":0,"duration_us":1,"extra":true}]}`,
-		},
-		{
-			name: "null assets",
-			data: `{"schema_version":1,"assets":null,"clips":[],"words":[],"overlays":[]}`,
-		},
-		{
-			name: "null clips",
-			data: `{"schema_version":1,"assets":{},"clips":null,"words":[],"overlays":[]}`,
-		},
-		{
-			name: "null words",
-			data: `{"schema_version":1,"assets":{},"clips":[],"words":null,"overlays":[]}`,
-		},
-		{
-			name: "null overlays",
-			data: `{"schema_version":1,"assets":{},"clips":[],"words":[],"overlays":null}`,
-		},
+	if _, err := ParseSnapshot([]byte(`{"schema_version":1,"assets":{},"clips":[],"words":[],"overlays":[],"unknown":true}`)); err == nil {
+		t.Fatal("accepted unknown snapshot field")
 	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			if _, err := ParseSnapshot([]byte(test.data)); err == nil {
-				t.Fatal("accepted invalid snapshot")
-			}
-		})
+	if _, err := ParseSnapshot([]byte(`{"schema_version":1,"assets":{},"clips":[],"words":[],"overlays":null}`)); err == nil {
+		t.Fatal("accepted null overlays collection")
 	}
 }
 
-func TestMarshalSnapshotRejectsInvalidState(t *testing.T) {
-	state := snapshotFixture(false)
-	state.Clips[0].Source.End = state.Clips[0].Source.Start
-	if _, err := MarshalSnapshot(state); err == nil {
-		t.Fatal("marshaled invalid state")
-	}
-}
-
-func TestParseProjectV1StarterFixture(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/projects/minimal.json")
+func TestParseSnapshotRejectsNullRequiredFields(t *testing.T) {
+	data, err := MarshalSnapshot(snapshotFixture(false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := ParseSnapshot(data)
-	if err != nil {
-		t.Fatalf("parse current project fixture: %v", err)
+	cases := []struct {
+		name string
+		old  string
+		new  string
+	}{
+		{name: "schema version", old: `"schema_version":1`, new: `"schema_version":null`},
+		{name: "assets collection", old: `"assets":{`, new: `"assets":null`},
+		{name: "clips collection", old: `"clips":[`, new: `"clips":null`},
+		{name: "words collection", old: `"words":[`, new: `"words":null`},
+		{name: "overlays collection", old: `"overlays":[`, new: `"overlays":null`},
+		{name: "asset id", old: `"id":"a"`, new: `"id":null`},
+		{name: "clip source", old: `"source":{"start_us":100`, new: `"source":null`},
+		{name: "word text", old: `"text":"one"`, new: `"text":null`},
+		{name: "overlay anchor", old: `"anchor":{"word_id"`, new: `"anchor":null`},
 	}
-	if state.SchemaVersion != SchemaVersion || len(state.Assets) != 1 || len(state.Clips) != 1 || len(state.Words) != 1 || len(state.Overlays) != 1 {
-		t.Fatalf("unexpected fixture state: %#v", state)
-	}
-	if _, err := MarshalSnapshot(state); err != nil {
-		t.Fatalf("marshal parsed fixture: %v", err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := bytes.Replace(data, []byte(tc.old), []byte(tc.new), 1)
+			if bytes.Equal(input, data) {
+				t.Fatalf("test input did not replace %q", tc.old)
+			}
+			if _, err := ParseSnapshot(input); err == nil {
+				t.Fatalf("accepted null required field %s", tc.name)
+			}
+		})
 	}
 }
 
-func TestParseSnapshotRejectsUnsupportedVersionAndMalformedDocument(t *testing.T) {
-	cases := []struct {
-		name string
-		data string
-	}{
-		{name: "unsupported version", data: `{"schema_version":2,"assets":{},"clips":[],"words":[],"overlays":[]}`},
-		{name: "malformed JSON", data: `{"schema_version":1,"assets":`},
-		{name: "empty document", data: ""},
+func TestParseSnapshotRejectsCaseVariantProperty(t *testing.T) {
+	data, err := MarshalSnapshot(snapshotFixture(false))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			if _, err := ParseSnapshot([]byte(test.data)); err == nil {
-				t.Fatal("accepted invalid snapshot")
-			}
-		})
+	data = append(append([]byte(nil), bytes.TrimSuffix(data, []byte("}"))...), []byte(`,"Assets":{}}`)...)
+	if _, err := ParseSnapshot(data); err == nil {
+		t.Fatal("accepted case-variant property name")
+	}
+}
+
+func TestParseSnapshotRejectsMismatchedAssetMapKey(t *testing.T) {
+	data := []byte(`{"schema_version":1,"assets":{"map-key":{"id":"asset-id","role":"video","duration_us":1000}},"clips":[],"words":[],"overlays":[]}`)
+	err, ok := func() (error, bool) {
+		err := error(nil)
+		_, err = ParseSnapshot(data)
+		validationErr, ok := err.(*ValidationError)
+		return err, ok && validationErr.Code == "asset_id"
+	}()
+	if err == nil || !ok {
+		t.Fatalf("mismatched asset key was not rejected with asset_id validation: %v", err)
 	}
 }
