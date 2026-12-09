@@ -1,0 +1,1 @@
+Node render worker workstream. Contract draft in docs/contracts/render-worker.protocol.md. Build own Remotion title-card spike first; MotionGit runner follows safe parser and permitted sample tests. Do not infer upstream motion.json semantics from normalized CutPilot template schema.
