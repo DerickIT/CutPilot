@@ -1,6 +1,0 @@
-{
-  "source": "fixtures/projects/minimal.json",
-  "mode": "fixture",
-  "transport": "not-connected",
-  "message": "当前界面使用本地 fixture；Wails transport 尚未接入。"
-}
