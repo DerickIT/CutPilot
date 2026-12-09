@@ -96,14 +96,36 @@ describe('injected transport and fixture fallback', () => {
     expect(calls).toEqual([{ capability: 'project_summary', request: {} }])
   })
 
-  it('serializes signed microsecond request fields without precision loss', async () => {
+  it('sends project and revision identity with decimal-string preview time', async () => {
     const invoker: TransportInvoker = {
-      invoke(_capability, request) {
-        expect(request).toEqual({ time_us: '-9223372036854775808' })
-        return { ok: true, data: { image: '' } }
+      invoke(capability, request) {
+        expect(capability).toBe('inspect_preview_frame')
+        expect(request).toEqual({ project_id: 'p1', revision: '9007199254740993', time_us: '-1' })
+        return {
+          ok: true,
+          data: {
+            image: 'iVBORw0KGgo=', mime_type: 'image/png', encoding: 'base64',
+            time_us: '-1', source_revision: '9007199254740993', width: 320, height: 180,
+          },
+        }
       },
     }
-    await expect(createTransport({ invoker }).inspectPreviewFrame({ timeUs: -(1n << 63n) })).resolves.toEqual({ ok: true, data: { image: '' } })
+    await expect(createTransport({ invoker }).inspectPreviewFrame({ projectId: 'p1', revision: 9007199254740993n, timeUs: -1n })).resolves.toEqual({
+      ok: true,
+      data: {
+        image: 'iVBORw0KGgo=', mimeType: 'image/png', encoding: 'base64',
+        timeUs: -1n, sourceRevision: 9007199254740993n, width: 320, height: 180,
+      },
+    })
+  })
+
+  it('rejects malformed preview image metadata and dimensions', async () => {
+    const invoker: TransportInvoker = {
+      invoke() {
+        return { ok: true, data: { image: 'iVBORw0KGgo=', mime_type: 'image/jpeg', encoding: 'base64', time_us: '0', source_revision: '0', width: 1, height: 1 } }
+      },
+    }
+    await expect(createTransport({ invoker }).inspectPreviewFrame({ projectId: 'p1', revision: 0n, timeUs: 0n })).rejects.toThrow('mime_type must be image/png')
   })
 
   it('provides a working fixture fallback with bigint timeline values', async () => {

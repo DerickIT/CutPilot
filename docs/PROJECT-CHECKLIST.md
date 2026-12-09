@@ -19,11 +19,11 @@ Decision state and implementation state are separate: an ADR can be `DECIDED` wh
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
 | Integration branch | `main` |
-| Last clean integration checkpoint | `origin/main` at `edfb23c` |
-| Current branch | `feat/wails-integration-s0-final` at `8c32d27` plus Wails commit `dbf0cce` |
-| Current worktree | Clean after Wails build and verification |
+| Last clean integration checkpoint | `origin/main` at `2ad07a0` (job/preview transport proposal merged; Windows Wails facade requires repair) |
+| Current task branch | `worktree-fix-wails-main-conflict` based on `2ad07a08eb0bbcca06440e3fa100711b9bb9c450` |
+| Current worktree | Isolated task worktree; verify exact paths with `git status --short --branch` before further editing |
 | Current owner | Integration owner |
-| Next integration decision | Review Wails facade/build commit, then approve or keep SQLite RFC `UNKNOWN` before adding `internal/store/**` and `go.mod` persistence changes |
+| Next integration decision | Review Windows Wails repair and preview binding alignment; then decide persistence RFC before project/Turn store implementation |
 
 The checkpoint is updated whenever an agent completes a task. If the worktree is dirty, record the exact dirty paths and do not call the result a release or a clean baseline.
 
@@ -75,10 +75,10 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ID | Item | Status | Evidence / next action |
 | --- | --- | --- | --- |
 | CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[x]` | Official spike outside CutPilot: Wails `v3.0.0`, WebView2 `158.0.4370.61`, `wails3 doctor` SUCCESS, `wails3 build` PASS, bounded `wails3 dev` startup PASS; evidence recorded in `docs/verification/results/S0-01.md` |
-| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | React UI and Wails build pass; 5 existing Vitest failures remain in model/UI baseline and require separate UI task |
-| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Generated Wails bindings are present; fixture fallback remains; facade is fixture-backed until canonical project service exists |
-| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[~]` | Existing UI tests have baseline failures; separate UI task must repair assertions and states |
-| CLIENT-05 | Future Wails transport API is documented without claiming implementation | `[x]` | Wails `dbf0cce` adds generated bindings, React Vite plugin, decimal-string wire DTOs, envelope mapping, and official Wails build |
+| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | Wails frontend build passes; Vitest has 4 pre-existing failures (3 in `model.test.ts`, 1 in `CleanupReview.test.tsx`) and requires a separate UI task |
+| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Official bindings regenerated on the repair branch; fixture fallback remains; facade is fixture-backed until canonical project service exists |
+| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[~]` | Existing Vitest failures remain outside the preview-contract tests; separate UI task must repair assertions and states |
+| CLIENT-05 | Wails transport API matches the generated bindings and preserves decimal-string revision/time values | `[~]` | Baseline `2ad07a0` had preview DTO/binding drift and conflict markers in `internal/app/wails.go`; task branch aligns preview transport and generated bindings; Wails build passes; integration review pending |
 | RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
 | RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
 | RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |

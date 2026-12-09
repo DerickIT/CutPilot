@@ -114,11 +114,19 @@ export interface CleanupProposalsResponse {
 }
 
 export interface InspectPreviewFrameRequest {
+  readonly projectId: string
+  readonly revision: bigint
   readonly timeUs: bigint
 }
 export interface InspectPreviewFrameResponse {
-  /** Base64 encoded bytes, matching Go's JSON encoding for []byte. */
+  /** Base64-encoded PNG bytes without a data URL prefix. */
   readonly image: string
+  readonly mimeType: 'image/png'
+  readonly encoding: 'base64'
+  readonly timeUs: bigint
+  readonly sourceRevision: bigint
+  readonly width: number
+  readonly height: number
 }
 
 /**
@@ -166,7 +174,7 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'search_templates': return WailsService.Service.SearchTemplates(request as { query: string })
         case 'get_template_schema': return WailsService.Service.GetTemplateSchema(request as { template_id: string })
         case 'get_cleanup_proposals': return WailsService.Service.GetCleanupProposals()
-        case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { time_us: string })
+        case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { project_id: string; revision: string; time_us: string })
         default: throw new TransportProtocolError(`unsupported Wails capability: ${capability}`)
       }
     },
@@ -257,6 +265,11 @@ export function decodeUint64(value: unknown, label = 'uint64'): bigint {
 /** Encode signed microseconds as a decimal string so JSON never rounds them. */
 export function encodeInt64(value: bigint, label = 'int64'): string {
   return parseInteger(value, label, MIN_INT64, MAX_INT64).toString()
+}
+
+/** Encode unsigned revisions as a decimal string so JSON never rounds them. */
+export function encodeUint64(value: bigint, label = 'uint64'): string {
+  return parseInteger(value, label, 0n, MAX_UINT64).toString()
 }
 
 function decodeError(value: unknown): TransportError {
@@ -405,7 +418,31 @@ function decodeCleanupProposals(value: unknown): CleanupProposalsResponse {
 
 function decodePreviewFrame(value: unknown): InspectPreviewFrameResponse {
   const frame = objectRecord(value, 'preview frame')
-  return { image: requiredString(frame.image, 'preview_frame.image') }
+  const mimeType = requiredString(frame.mime_type, 'preview_frame.mime_type')
+  const encoding = requiredString(frame.encoding, 'preview_frame.encoding')
+  if (mimeType !== 'image/png') throw new TransportProtocolError('preview_frame.mime_type must be image/png')
+  if (encoding !== 'base64') throw new TransportProtocolError('preview_frame.encoding must be base64')
+  const width = frame.width
+  const height = frame.height
+  if (!Number.isSafeInteger(width) || (width as number) <= 0 || (width as number) > 4096 || !Number.isSafeInteger(height) || (height as number) <= 0 || (height as number) > 4096) {
+    throw new TransportProtocolError('preview_frame dimensions must be positive integers no greater than 4096')
+  }
+  const image = requiredString(frame.image, 'preview_frame.image')
+  // PNG files begin with the fixed eight-byte signature; its base64 form starts
+  // with this prefix. Reject fabricated/empty success envelopes at the boundary.
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image)) {
+    throw new TransportProtocolError('preview_frame.image must be valid base64')
+  }
+  if (!image.startsWith('iVBORw0KGgo')) throw new TransportProtocolError('preview_frame.image must contain PNG data')
+  return {
+    image,
+    mimeType,
+    encoding,
+    timeUs: decodeInt64(frame.time_us, 'preview_frame.time_us'),
+    sourceRevision: decodeUint64(frame.source_revision, 'preview_frame.source_revision'),
+    width: width as number,
+    height: height as number,
+  }
 }
 
 function decodeDispatchTurn(value: unknown): DispatchTurnResponse {
@@ -432,7 +469,11 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
     searchTemplates: (request) => call('search_templates', request, decodeSearchTemplates),
     getTemplateSchema: (request) => call('get_template_schema', { template_id: request.templateId }, decodeTemplateSchema),
     getCleanupProposals: (request = {}) => call('get_cleanup_proposals', request, decodeCleanupProposals),
-    inspectPreviewFrame: (request) => call('inspect_preview_frame', { time_us: encodeInt64(request.timeUs, 'time_us') }, decodePreviewFrame),
+    inspectPreviewFrame: (request) => call('inspect_preview_frame', {
+      project_id: request.projectId,
+      revision: encodeUint64(request.revision, 'revision'),
+      time_us: encodeInt64(request.timeUs, 'time_us'),
+    }, decodePreviewFrame),
     dispatchTurn: async (request) => {
       if (!dispatchTurn) throw new TransportProtocolError('dispatchTurn requires an explicit injected function')
       return decodeTransportResponse(await dispatchTurn(request), decodeDispatchTurn)
@@ -489,7 +530,11 @@ function createFixtureTransport(): Transport {
     }),
     getTemplateSchema: async () => ({ ok: true, data: { schema: {} } }),
     getCleanupProposals: async () => ({ ok: true, data: { ops: [] } }),
-    inspectPreviewFrame: async () => ({ ok: true, data: { image: '' } }),
+    inspectPreviewFrame: async ({ timeUs, revision }) => ({
+      ok: false,
+      error: { code: 'preview_unavailable', message: 'fixture frame rendering is unavailable' },
+      warnings: [`requested preview at revision ${revision} and time ${timeUs}us`],
+    }),
     dispatchTurn: async ({ turn }) => ({ ok: true, data: { turn, revision: 1n } }),
   }
 }

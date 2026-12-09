@@ -212,21 +212,6 @@ type cleanupProposalsEnvelope struct {
 	Error    *wireError                `json:"error,omitempty"`
 }
 
-type inspectPreviewFrameRequest struct {
-	TimeUS string `json:"time_us"`
-}
-
-type inspectPreviewFrameResponse struct {
-	Image string `json:"image"`
-}
-
-type inspectPreviewFrameEnvelope struct {
-	OK       bool                         `json:"ok"`
-	Data     *inspectPreviewFrameResponse `json:"data,omitempty"`
-	Warnings []string                     `json:"warnings,omitempty"`
-	Error    *wireError                   `json:"error,omitempty"`
-}
-
 type dispatchTurnRequest struct {
 	Turn wireTurn `json:"turn"`
 }
@@ -263,9 +248,6 @@ func okSchema(data templateSchemaResponse) templateSchemaEnvelope {
 func okCleanup(data cleanupProposalsResponse) cleanupProposalsEnvelope {
 	return cleanupProposalsEnvelope{OK: true, Data: &data}
 }
-func okPreview(data inspectPreviewFrameResponse) inspectPreviewFrameEnvelope {
-	return inspectPreviewFrameEnvelope{OK: true, Data: &data}
-}
 func okDispatch(data dispatchTurnResponse) dispatchTurnEnvelope {
 	return dispatchTurnEnvelope{OK: true, Data: &data}
 }
@@ -282,9 +264,6 @@ func failTemplates(err wireError) searchTemplatesEnvelope {
 func failSchema(err wireError) templateSchemaEnvelope { return templateSchemaEnvelope{Error: &err} }
 func failCleanup(err wireError) cleanupProposalsEnvelope {
 	return cleanupProposalsEnvelope{Error: &err}
-}
-func failPreview(err wireError) inspectPreviewFrameEnvelope {
-	return inspectPreviewFrameEnvelope{Error: &err}
 }
 func failDispatch(err wireError) dispatchTurnEnvelope { return dispatchTurnEnvelope{Error: &err} }
 
@@ -366,11 +345,10 @@ func (s *Service) GetCleanupProposals() cleanupProposalsEnvelope {
 	return okCleanup(cleanupProposalsResponse{Ops: []wireOp{}})
 }
 
-func (s *Service) InspectPreviewFrame(request inspectPreviewFrameRequest) inspectPreviewFrameEnvelope {
-	if _, err := parseInt64(request.TimeUS, "time_us"); err != nil {
-		return failPreview(toWireError(err, "time_us"))
-	}
-	return okPreview(inspectPreviewFrameResponse{Image: ""})
+// InspectPreviewFrame validates the requested project revision and timestamp,
+// then returns an explicit unavailable result until a renderer is integrated.
+func (s *Service) InspectPreviewFrame(request PreviewFrameRequest) PreviewFrameResponse {
+	return s.inspectPreviewFrame(request)
 }
 
 func (s *Service) DispatchTurn(request dispatchTurnRequest) dispatchTurnEnvelope {
@@ -599,12 +577,3 @@ func toWireError(err error, path string) wireError {
 }
 
 var _ context.Context
-<<<<<<< HEAD
-=======
-
-// Compatibility aliases keep the preview transport's internal names private
-// while allowing the Wails package to compile on this integration branch.
-type previewFrameTransportRequest = PreviewFrameRequest
-type previewFrameTransportData = PreviewFrameData
-type previewFrameTransportResponse = PreviewFrameResponse
->>>>>>> 1704c5f (feat(app): add revision-aware job transport)

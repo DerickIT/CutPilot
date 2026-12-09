@@ -5,3 +5,20 @@ import * as Service from "./service.js";
 export {
     Service
 };
+
+export type {
+    Artifact,
+    ArtifactCurrent,
+    ArtifactCurrentRequest,
+    CreateJobRequest,
+    Error,
+    GetJobRequest,
+    JobFailure,
+    JobRequest,
+    JobSnapshot,
+    ListJobsRequest,
+    PreviewFrameData,
+    PreviewFrameRequest,
+    PreviewFrameResponse,
+    Response
+} from "./models.js";

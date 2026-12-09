@@ -15,6 +15,18 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function ArtifactCurrent(request: $models.ArtifactCurrentRequest): $CancellablePromise<$models.Response<$models.ArtifactCurrent>> {
+    return $Call.ByID(2467574947, request);
+}
+
+export function CancelJob(request: $models.JobRequest): $CancellablePromise<$models.Response<$models.JobSnapshot>> {
+    return $Call.ByID(2413850253, request);
+}
+
+export function CreateJob(request: $models.CreateJobRequest): $CancellablePromise<$models.Response<$models.JobSnapshot>> {
+    return $Call.ByID(1771242199, request);
+}
+
 export function DispatchTurn(request: $models.dispatchTurnRequest): $CancellablePromise<$models.dispatchTurnEnvelope> {
     return $Call.ByID(727889377, request);
 }
@@ -25,6 +37,10 @@ export function FindWords(request: $models.findWordsRequest): $CancellablePromis
 
 export function GetCleanupProposals(): $CancellablePromise<$models.cleanupProposalsEnvelope> {
     return $Call.ByID(2087705871);
+}
+
+export function GetJob(request: $models.GetJobRequest): $CancellablePromise<$models.Response<$models.JobSnapshot>> {
+    return $Call.ByID(1960522527, request);
 }
 
 export function GetScenePlan(): $CancellablePromise<$models.scenePlanEnvelope> {
@@ -43,12 +59,24 @@ export function GetTranscriptRange(request: $models.rangeRequest): $CancellableP
     return $Call.ByID(2235694003, request);
 }
 
-export function InspectPreviewFrame(request: $models.inspectPreviewFrameRequest): $CancellablePromise<$models.inspectPreviewFrameEnvelope> {
+/**
+ * InspectPreviewFrame validates the requested project revision and timestamp,
+ * then returns an explicit unavailable result until a renderer is integrated.
+ */
+export function InspectPreviewFrame(request: $models.PreviewFrameRequest): $CancellablePromise<$models.PreviewFrameResponse> {
     return $Call.ByID(1001470221, request);
+}
+
+export function ListJobs(request: $models.ListJobsRequest): $CancellablePromise<$models.Response<$models.JobSnapshot[] | null>> {
+    return $Call.ByID(1242799896, request);
 }
 
 export function ProjectSummary(): $CancellablePromise<$models.projectSummaryResponse> {
     return $Call.ByID(1260408995);
+}
+
+export function RetryJob(request: $models.JobRequest): $CancellablePromise<$models.Response<$models.JobSnapshot>> {
+    return $Call.ByID(3769056517, request);
 }
 
 export function SearchTemplates(request: $models.searchTemplatesRequest): $CancellablePromise<$models.searchTemplatesEnvelope> {

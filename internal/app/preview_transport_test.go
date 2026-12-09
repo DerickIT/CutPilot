@@ -59,7 +59,7 @@ func TestInspectPreviewFrameValidationAndFixtureUnavailable(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			response := service.inspectPreviewFrame(test.request)
+			response := service.InspectPreviewFrame(test.request)
 			if response.OK || response.Data != nil || response.Error == nil {
 				t.Fatalf("response = %#v, want failure envelope", response)
 			}
@@ -81,7 +81,7 @@ func TestInspectPreviewFrameDecimalWireValuesAndEnvelope(t *testing.T) {
 		t.Fatalf("request JSON = %s", encoded)
 	}
 
-	response := service.inspectPreviewFrame(request)
+	response := service.InspectPreviewFrame(request)
 	encoded, err = json.Marshal(response)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestInspectPreviewFrameDecimalWireValuesAndEnvelope(t *testing.T) {
 
 func TestPreviewFrameSuccessRequiresBoundedPNGData(t *testing.T) {
 	valid := PreviewFrameData{
-		Image:          base64.StdEncoding.EncodeToString([]byte("png")),
+		Image:          base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n")),
 		MIMEType:       previewFrameMIMEType,
 		Encoding:       previewFrameEncoding,
 		TimeUS:         "1000000",
@@ -115,5 +115,12 @@ func TestPreviewFrameSuccessRequiresBoundedPNGData(t *testing.T) {
 	response = previewFrameSuccess(invalid)
 	if response.OK || response.Error == nil || response.Error.Code != "invalid_preview" {
 		t.Fatalf("empty image response = %#v", response)
+	}
+
+	invalid = valid
+	invalid.Image = base64.StdEncoding.EncodeToString([]byte("not a png"))
+	response = previewFrameSuccess(invalid)
+	if response.OK || response.Error == nil || response.Error.Code != "invalid_preview" {
+		t.Fatalf("non-PNG image response = %#v", response)
 	}
 }

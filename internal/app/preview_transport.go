@@ -95,8 +95,11 @@ func previewFrameSuccess(data PreviewFrameData) PreviewFrameResponse {
 		return previewFrameFailure("invalid_preview", "data", "preview frame payload is invalid")
 	}
 	decoded, err := base64.StdEncoding.DecodeString(data.Image)
-	if err != nil || len(decoded) == 0 || len(decoded) > MaxPreviewImageBytes {
-		return previewFrameFailure("invalid_preview", "data.image", "preview image must be bounded base64")
+	if err != nil || len(decoded) < 8 || len(decoded) > MaxPreviewImageBytes {
+		return previewFrameFailure("invalid_preview", "data.image", "preview image must be bounded base64 PNG")
+	}
+	if string(decoded[:8]) != "\x89PNG\r\n\x1a\n" {
+		return previewFrameFailure("invalid_preview", "data.image", "preview image must contain PNG data")
 	}
 	return PreviewFrameResponse{OK: true, Data: &data}
 }

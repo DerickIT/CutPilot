@@ -5,6 +5,125 @@
 // @ts-ignore: Unused imports
 import * as json$0 from "../../../../encoding/json/models.js";
 
+export interface Artifact {
+    "ref"?: string;
+    "digest"?: string;
+    "source_revision": string;
+    "metadata"?: { [_ in string]?: string } | null;
+}
+
+export interface ArtifactCurrent {
+    "current": boolean;
+}
+
+export interface ArtifactCurrentRequest {
+    "project_id": string;
+    "id": string;
+    "source_revision": string;
+}
+
+/**
+ * CreateJobRequest starts an operation bound to the current project revision.
+ */
+export interface CreateJobRequest {
+    "project_id": string;
+    "base_revision"?: string;
+    "source_revision": string;
+    "identity": string;
+    "id"?: string;
+    "kind": string;
+    "parameters"?: { [_ in string]?: string } | null;
+}
+
+/**
+ * Error is a transport-safe failure description.
+ */
+export interface Error {
+    "code": string;
+    "path"?: string;
+    "message": string;
+    "hint"?: string;
+}
+
+export interface GetJobRequest {
+    "project_id": string;
+    "id": string;
+}
+
+export interface JobFailure {
+    "code": string;
+    "message": string;
+    "retryable": boolean;
+}
+
+export interface JobRequest {
+    "project_id": string;
+    "id": string;
+    "base_revision"?: string;
+}
+
+export interface JobSnapshot {
+    "project_id": string;
+    "id": string;
+    "identity": string;
+    "kind": string;
+    "source_revision": string;
+    "status": string;
+    "progress": number;
+    "retry_count": number;
+    "artifact"?: Artifact | null;
+    "failure"?: JobFailure | null;
+}
+
+export interface ListJobsRequest {
+    "project_id": string;
+}
+
+/**
+ * PreviewFrameData is the successful frame payload. Time and revision remain
+ * strings at the wire boundary so JavaScript cannot lose integer precision.
+ */
+export interface PreviewFrameData {
+    "image": string;
+    "mime_type": string;
+    "encoding": string;
+    "time_us": string;
+    "source_revision": string;
+    "width": number;
+    "height": number;
+}
+
+/**
+ * PreviewFrameRequest is the revision-aware request used by the Wails
+ * adapter. Its fields are decimal strings at the JSON boundary.
+ */
+export interface PreviewFrameRequest {
+    "project_id": string;
+    "revision": string;
+    "time_us": string;
+}
+
+/**
+ * PreviewFrameResponse is the stable Wails response envelope.
+ */
+export interface PreviewFrameResponse {
+    "ok": boolean;
+    "data"?: PreviewFrameData | null;
+    "warnings"?: string[] | null;
+    "error"?: wireError | null;
+}
+
+/**
+ * Response is the stable transport envelope shared with the frontend.
+ * Constructors keep success and failure payloads mutually exclusive.
+ */
+export interface Response<T> {
+    "ok": boolean;
+    "data"?: T | null;
+    "warnings"?: string[] | null;
+    "error"?: Error | null;
+}
+
 export interface cleanupProposalsEnvelope {
     "ok": boolean;
     "data"?: cleanupProposalsResponse | null;
@@ -34,21 +153,6 @@ export interface dispatchTurnResponse {
 
 export interface findWordsRequest {
     "query": string;
-}
-
-export interface inspectPreviewFrameEnvelope {
-    "ok": boolean;
-    "data"?: inspectPreviewFrameResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface inspectPreviewFrameRequest {
-    "time_us": string;
-}
-
-export interface inspectPreviewFrameResponse {
-    "image": string;
 }
 
 export interface projectSummaryData {
