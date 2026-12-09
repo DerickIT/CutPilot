@@ -18,12 +18,11 @@ Decision state and implementation state are separate: an ADR can be `DECIDED` wh
 | Field | Value |
 | --- | --- |
 | Product baseline | `0.2.0` starter / pre-M0 |
-| Integration branch | `main` |
-| Last clean integration checkpoint | `origin/main` at `2ad07a0` (job/preview transport proposal merged; Windows Wails facade requires repair) |
-| Current task branch | `worktree-fix-wails-main-conflict` based on `2ad07a08eb0bbcca06440e3fa100711b9bb9c450` |
-| Current worktree | Isolated task worktree; verify exact paths with `git status --short --branch` before further editing |
+| Last clean integration checkpoint | `6670e79` (`main`, Windows preview transport repair) |
+| Current task branch | `integration/consolidated` at `6670e79` |
+| Current worktree | Clean integration worktree; root worktree retains archived user changes separately |
 | Current owner | Integration owner |
-| Next integration decision | Review Windows Wails repair and preview binding alignment; then decide persistence RFC before project/Turn store implementation |
+| Next integration decision | Approve `RFC-SQLITE-001`, reserve `internal/store/**` and `go.mod`, then implement the persistent Turn/reopen slice |
 
 The checkpoint is updated whenever an agent completes a task. If the worktree is dirty, record the exact dirty paths and do not call the result a release or a clean baseline.
 
@@ -48,8 +47,8 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | ARCH-02 | Multi-source assets, provenance, source/timeline mapping, and explicit gap semantics are defined | `[x]` | ADR-0006 |
 | ARCH-03 | Turn, revision, idempotency, undo, and crash-recovery semantics are defined | `[x]` | ADR-0005 |
 | ARCH-04 | Complete canonical project schema is versioned and validated | `[ ]` | Write RFC; extend `docs/contracts/project.schema.json` only through integration PR |
-| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | Blocked: SQLite driver/dependency and migration RFC require integration-owner approval; `internal/store/**` remains empty |
-| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Recovered `internal/jobs/registry.go` and tests on BACKEND-RECOVERY-S1; `go test ./...`, `go test -race ./...`, and `go vet ./...` pass; persistence/recovery and integration merge remain pending |
+| ARCH-05 | Minimal transactional persistence and migration design is implemented | `[ ]` | `RFC-SQLITE-001` remains `UNKNOWN`; approve the RFC before adding `internal/store/**` or changing `go.mod` |
+| ARCH-06 | Job model is revision-bound, cancellable, retryable, and idempotent | `[~]` | Main `6670e79`; in-memory registry and transport tests pass; persistence and restart recovery remain open |
 | ARCH-07 | Source deletion, ripple, and keep-gap operations are implemented separately | `[ ]` | Add domain Ops and reducer tests |
 | ARCH-08 | Security limits have numeric values and executable tests | `[ ]` | Archive, worker, path, network, and resource-limit tests |
 | PRODUCT-01 | One talking-head video can drive the primary educational editing flow | `[~]` | ADR-0008 and M1 acceptance defined; import-to-export vertical slice remains |
@@ -64,21 +63,21 @@ The checkpoint is updated whenever an agent completes a task. If the worktree is
 | DOM-02 | Atomic Turn reducer with inverse operations | `[x]` | Commit `ac66ff6`; `internal/domain/reducer.go` and tests |
 | DOM-03 | Source-to-timeline mapping with boundary/gap tests | `[x]` | Commit `ac66ff6`; `internal/domain/mapping.go` and tests |
 | DOM-04 | `go test ./...`, `go test -race ./...`, and `go vet ./...` pass | `[x]` | Passed before commit with repository-local `GOCACHE`; commit `ac66ff6` |
-| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Recovered strict parser and roundtrip/rejection tests on BACKEND-RECOVERY-S1; Go test/race/vet pass; schema v1 starter subset remains |
-| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Merged in `4cf05de`; fake-runner boundary tests pass; real Windows smoke remains pending |
-| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Merged probe covers negative source timestamps and rational time base; VFR/rotation/HDR fixture corpus remains |
-| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Merged probe covers Unicode argument and missing-source checks; relink/multi-asset integration remains |
+| DOM-05 | Stable snapshot marshal/parse with unknown-field and trailing-value rejection | `[~]` | Main `6670e79`; strict parser tests pass; schema v1 remains a starter subset |
+| MEDIA-01 | Isolated ffprobe adapter with context cancellation and redacted stderr | `[~]` | Main `6670e79`; process-boundary tests pass; real Windows smoke remains pending |
+| MEDIA-02 | VFR, rotation, HDR, negative/discontinuous PTS fixtures | `[~]` | Main `6670e79`; parser covers negative timestamps and rational time base; media corpus remains open |
+| MEDIA-03 | Unicode path, relink, missing-source, and multi-asset behavior | `[~]` | Main `6670e79`; argument and missing-source checks pass; relink/multi-asset integration remains |
 | MEDIA-04 | Local/manual ASR path and immutable word provenance | `[ ]` | Cloud ASR is not current product scope; provider work requires a new decision |
 
 ## Client and renderer
 
 | ID | Item | Status | Evidence / next action |
 | --- | --- | --- | --- |
-| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[x]` | Official spike outside CutPilot: Wails `v3.0.0`, WebView2 `158.0.4370.61`, `wails3 doctor` SUCCESS, `wails3 build` PASS, bounded `wails3 dev` startup PASS; evidence recorded in `docs/verification/results/S0-01.md` |
-| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | Wails frontend build passes; Vitest has 4 pre-existing failures (3 in `model.test.ts`, 1 in `CleanupReview.test.tsx`) and requires a separate UI task |
-| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Official bindings regenerated on the repair branch; fixture fallback remains; facade is fixture-backed until canonical project service exists |
-| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[~]` | Existing Vitest failures remain outside the preview-contract tests; separate UI task must repair assertions and states |
-| CLIENT-05 | Wails transport API matches the generated bindings and preserves decimal-string revision/time values | `[~]` | Baseline `2ad07a0` had preview DTO/binding drift and conflict markers in `internal/app/wails.go`; task branch aligns preview transport and generated bindings; Wails build passes; integration review pending |
+| CLIENT-01 | Official Wails 3 Windows/WebView2 spike passes | `[x]` | Official spike evidence `docs/verification/results/S0-01.md` |
+| CLIENT-02 | Fixture-first React/TypeScript UI covers Import → Transcript → Scene → Preview → Export | `[~]` | Fixture UI exists; frontend test baseline still needs repair |
+| CLIENT-03 | UI exposes mocked/fixture status and has no fabricated Wails bindings | `[~]` | Main `6670e79` contains generated bindings; facade remains fixture-backed |
+| CLIENT-04 | Accessible keyboard, loading, empty, error, cancel, undo, and offline states | `[~]` | UI behavior exists in fixture mode; baseline failures remain |
+| CLIENT-05 | Wails transport API matches the generated bindings and preserves decimal-string revision/time values | `[x]` | Main `6670e79`; Go tests, race, vet, frontend build, and Wails build passed |
 | RENDER-01 | Bundled pinned Remotion runtime is packaged and licensed | `[ ]` | S0-02 and S0-09 evidence |
 | RENDER-02 | Preview/export frame equivalence is tested | `[ ]` | S0-08 evidence |
 | RENDER-03 | Renderer worker JSONL protocol has schemas, cancellation, limits, and error codes | `[~]` | `docs/contracts/render-worker.protocol.md`; formalize before implementation |
