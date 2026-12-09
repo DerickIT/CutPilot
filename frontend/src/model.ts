@@ -238,13 +238,13 @@ export function createEditorState(input: {
   const proposals = [...(input.proposals ?? [])].map((proposal) => ({ ...proposal }));
   const proposalIds = new Set<string>();
   for (const proposal of proposals) {
-    const startIndex = words.findIndex((word) => word.id === proposal.startWordId);
-    const endIndex = words.findIndex((word) => word.id === proposal.endWordId);
+    const startWord = words.find((word) => word.id === proposal.startWordId);
+    const endWord = words.find((word) => word.id === proposal.endWordId);
     if (
       proposalIds.has(proposal.id) ||
-      startIndex < 0 ||
-      endIndex < 0 ||
-      startIndex > endIndex
+      !startWord ||
+      !endWord ||
+      startWord.startUs > endWord.startUs
     ) {
       throw new RangeError("cleanup proposals must use unique ids, valid transcript anchors, and ordered ranges");
     }
@@ -288,8 +288,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (!item) return state;
       const replacement =
         action.edge === "start"
-          ? { ...item, startUs: clamp(item.startUs + action.deltaUs, ZERO, item.endUs - 1n) }
-          : { ...item, endUs: clamp(item.endUs + action.deltaUs, item.startUs + 1n, state.durationUs) };
+          ? { ...item, startUs: item.startUs + action.deltaUs }
+          : { ...item, endUs: item.endUs + action.deltaUs };
       if (!validRange(replacement, state.durationUs) || hasOverlap(replacement, state.items)) return state;
       return withHistory(state, { ...snapshotOf(state), items: replaceItem(state.items, replacement) });
     }

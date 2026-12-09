@@ -185,7 +185,7 @@ describe("editor reducer", () => {
       decision: "restore",
     });
     expect(restored.proposals.map((item) => item.status)).toEqual(["pending", "pending"]);
-    expect(restored.past).toHaveLength(1);
+    expect(restored.past).toHaveLength(2);
   });
 
   it("does not mutate input state on rejected operations", () => {

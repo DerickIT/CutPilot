@@ -9,13 +9,13 @@ describe('fixture editor workflow', () => {
   it('shows knowledge and citation review surfaces', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: '知识点' }))
+    await user.click(screen.getByRole('tab', { name: '知识点' }))
     expect(screen.getByText('复杂内容可以拆成三个步骤')).toBeVisible()
     expect(screen.getByText('待确认')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '引用' }))
+    await user.click(screen.getByRole('tab', { name: '引用' }))
     expect(screen.getByText('原始转写')).toBeVisible()
     expect(screen.getByText('需复核')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '助手' }))
+    await user.click(screen.getByRole('tab', { name: '助手' }))
     expect(screen.getByText('视觉建议')).toBeVisible()
   })
 
@@ -23,7 +23,7 @@ describe('fixture editor workflow', () => {
     const transport = { projectSummary: async () => ({ ok: false as const, error: { code: 'unavailable', message: 'Wails facade unavailable' } }) } as unknown as Transport
     render(<App transport={transport} />)
     expect(await screen.findByText('Wails facade unavailable')).toBeVisible()
-    expect(screen.getByText('FIXTURE / MOCK')).toBeVisible()
+    expect(screen.getAllByText('FIXTURE / MOCK')[0]).toBeVisible()
   })
 
   it('keeps transcript ranges inside the canonical fixture duration', () => {
@@ -45,7 +45,7 @@ describe('fixture editor workflow', () => {
   it('shows import context and explicit fixture status', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
-    expect(screen.getByText('FIXTURE / MOCK')).toBeVisible()
+    expect(screen.getAllByText('FIXTURE / MOCK')[0]).toBeVisible()
     expect(screen.getByText('本地优先，原始媒体不会自动上传。')).toBeVisible()
   })
 

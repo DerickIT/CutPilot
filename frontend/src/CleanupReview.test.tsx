@@ -76,7 +76,7 @@ describe('CleanupReview', () => {
       />,
     )
 
-    expect(screen.getByText('原文范围暂不可用：缺少词语锚点。')).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent('原文范围暂不可用：缺少词语锚点。')
     expect(screen.getByLabelText('修改前：原文范围暂不可用：缺少词语锚点。')).toBeVisible()
     expect(screen.getByLabelText('修改后：保留这段')).toBeVisible()
   })
