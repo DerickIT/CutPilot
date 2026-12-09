@@ -16,24 +16,13 @@ CutPilot has several version domains. They must not be collapsed into one number
 
 The root product version is kept in `VERSION`. `package.json` mirrors it for workspace tooling and `scripts/check-version.mjs` verifies the match. Go binaries expose the product version through build metadata or generated release configuration; they must not invent a separate version. The project schema version remains in the snapshot and Go domain constants.
 
-## Commit and branch rules
-
-- Use one worktree and branch per task.
-- Use conventional commits: `feat(domain): ...`, `fix(render): ...`, `docs(governance): ...`.
-- Never call a dirty worktree a release candidate.
-- A commit is a resumable checkpoint only when its message states the behavior, tests pass, and the checklist points to it.
-- Shared schema, protocol, root config, lockfile, CI, or generated Wails changes require an integration PR or RFC as described in `OWNERSHIP.md`.
 
 ## Release procedure
 
-Before tagging a product version:
-
-1. verify a clean worktree and record the commit SHA;
+1. verify a clean working tree and record the commit SHA;
 2. update `VERSION`, package mirrors, and changelog;
 3. review schema/protocol/template/runtime version changes separately;
-4. run required checks from the project checklist;
-5. run Windows smoke and applicable spike evidence;
-6. snapshot `docs/PROJECT-CHECKLIST.md` with all release rows `[x]` or an explicit accepted exception;
-7. create an annotated tag and release notes with migration and rollback instructions.
+4. run the applicable automated tests and platform checks;
+5. create an annotated tag and release notes with migration and rollback instructions.
 
-No performance number, license claim, or platform support claim is a release fact until it has linked evidence in `docs/verification/results/`.
+No performance number, license claim, or platform support claim is a release fact until it has linked evidence in the repository or release record.
