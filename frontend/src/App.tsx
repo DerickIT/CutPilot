@@ -199,7 +199,7 @@ function App({ transport }: AppProps) {
     setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
   }
 
-  const addTemplate = () => {
+  const addTemplate = async () => {
     const template = projection.templates.find((item) => item.id === selectedTemplate)
     if (!template) return
     const lane = template.category === '标题' ? 'overlay' : 'captions'
@@ -219,10 +219,45 @@ function App({ transport }: AppProps) {
     let suffix = 1
     while (timelineState.items.some((item) => item.id === `fixture-template-${suffix}`)) suffix += 1
     const itemId = `fixture-template-${suffix}`
-    const added = dispatchTimeline({ type: 'addTimelineItem', item: { id: itemId, lane, label: template.title, startUs, endUs: startUs + durationUs, sourceId: template.id } }, `加入模板：${template.title}`)
-    if (!added) return
-    setSelectedOverlayId(itemId)
-    setNotice({ tone: 'success', text: `已将「${template.title}」加入本地 fixture 场景；尚未提交到 Go project。` })
+    if (transport !== undefined) {
+      const response = await activeTransport.dispatchTurn({
+        turn: {
+          id: `turn-overlay-${itemId}`,
+          project_id: projection.projectId,
+          base_revision: projection.revision.toString(),
+          actor: 'user',
+          ops: [{
+            kind: 'overlay.add',
+            overlay: {
+              id: itemId,
+              template_id: template.id,
+              lane,
+              start_us: startUs.toString(),
+              duration_us: durationUs.toString(),
+            },
+          }],
+        },
+      })
+      if (!response.ok) {
+        setNotice({ tone: 'error', text: response.error?.message ?? '模板提交失败。' })
+        return
+      }
+      try {
+        const refreshed = await loadProjectProjection(activeTransport)
+        setProjection(refreshed)
+        setTimelineState(refreshed.editorState)
+        setSelectedOverlayId(itemId)
+        setSelectedTemplate(refreshed.templates[0]?.id ?? selectedTemplate)
+        setNotice({ tone: 'success', text: `已将「${template.title}」提交到项目。` })
+      } catch (error: unknown) {
+        setNotice({ tone: 'error', text: error instanceof Error ? error.message : '项目刷新失败。' })
+      }
+    } else {
+      const added = dispatchTimeline({ type: 'addTimelineItem', item: { id: itemId, lane, label: template.title, startUs, endUs: startUs + durationUs, sourceId: template.id } }, `加入模板：${template.title}`)
+      if (!added) return
+      setSelectedOverlayId(itemId)
+      setNotice({ tone: 'success', text: `已将「${template.title}」加入本地 fixture 场景；尚未提交到 Go project。` })
+    }
     setStep('scenes')
     setActiveTab('scenes')
   }

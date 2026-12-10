@@ -15,8 +15,7 @@ import (
 	"example.com/cutpilot/internal/jobs"
 )
 
-// Service is the Wails-facing application facade. It owns a deterministic
-// fixture project until a persistent project service is available.
+// Service is the Wails-facing application facade.
 type Service struct {
 	mu      sync.Mutex
 	project domain.RevisionedState

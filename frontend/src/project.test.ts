@@ -19,7 +19,7 @@ const transport: Transport = {
   getTemplateSchema: async () => response({ schema: {} }),
   getCleanupProposals: async () => response({ ops: [{ kind: 'cleanup_proposal', id: 'cleanup-1', start_word_id: 'w1', end_word_id: 'w2', reason: '停顿' }] }),
   inspectPreviewFrame: async () => response({ image: '', mimeType: 'image/png', encoding: 'base64', timeUs: 0n, sourceRevision: 0n, width: 1, height: 1 }),
-  dispatchTurn: async () => response({ turn: {}, revision: 8n }),
+  dispatchTurn: async () => response({ revision: 8n }),
 }
 
 describe('project projection', () => {

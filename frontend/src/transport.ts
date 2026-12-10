@@ -27,7 +27,7 @@ export type Capability =
   | 'get_template_schema'
   | 'get_cleanup_proposals'
   | 'inspect_preview_frame'
-
+  | 'dispatch_turn'
 export interface TimeRange {
   readonly startUs: bigint
   readonly endUs: bigint
@@ -134,10 +134,9 @@ export interface InspectPreviewFrameResponse {
  * The adapter still keeps dispatch behind one typed method and never mutates it.
  */
 export interface DispatchTurnRequest {
-  readonly turn: unknown
+  readonly turn: WireTurn
 }
 export interface DispatchTurnResponse {
-  readonly turn: unknown
   readonly revision: bigint
 }
 
@@ -447,7 +446,7 @@ function decodePreviewFrame(value: unknown): InspectPreviewFrameResponse {
 
 function decodeDispatchTurn(value: unknown): DispatchTurnResponse {
   const response = objectRecord(value, 'dispatch turn')
-  return { turn: response.turn, revision: decodeUint64(response.revision, 'dispatch_turn.revision') }
+  return { revision: decodeUint64(response.revision, 'dispatch_turn.revision') }
 }
 
 function requestRange(range: TimeRange): { start_us: string; end_us: string } {
@@ -475,8 +474,10 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
       time_us: encodeInt64(request.timeUs, 'time_us'),
     }, decodePreviewFrame),
     dispatchTurn: async (request) => {
-      if (!dispatchTurn) throw new TransportProtocolError('dispatchTurn requires an explicit injected function')
-      return decodeTransportResponse(await dispatchTurn(request), decodeDispatchTurn)
+      const response = dispatchTurn
+        ? await dispatchTurn(request)
+        : await invoker.invoke('dispatch_turn', request)
+      return decodeTransportResponse(response, decodeDispatchTurn)
     },
   }
 }
