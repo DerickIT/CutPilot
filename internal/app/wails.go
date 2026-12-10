@@ -52,7 +52,7 @@ func NewPersistentService(projectDir string) (*Service, error) {
 	}
 	project, err := persistent.Load(context.Background(), "fixture-project")
 	if errors.Is(err, store.ErrProjectNotFound) {
-		project, err = persistent.Create(context.Background(), "fixture-project", fixtureState())
+		project, err = persistent.Create(context.Background(), "fixture-project", domain.NewState())
 	}
 	if err != nil {
 		_ = persistent.Close()
