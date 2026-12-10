@@ -1,0 +1,90 @@
+{
+  "version": 2,
+  "product": "CutPilot P0 可用粗剪原型",
+  "requirements": "docs/产品需求-P0.md",
+  "contract": "docs/contracts/p0-rough-cut.md",
+  "status_matrix": "docs/交付状态与验收矩阵.md",
+  "items": [
+    {
+      "id": "P0-01",
+      "title": "完成干净的项目生命周期",
+      "priority": "P0",
+      "status": "部分完成",
+      "owner": "后端 Agent",
+      "acceptance": ["新建或打开单视频项目", "导入不叠加 fixture", "关闭重开保持 revision 和 Turn 历史"],
+      "depends_on": []
+    },
+    {
+      "id": "P0-02",
+      "title": "接通真实视频和 timed JSON 导入 UI",
+      "priority": "P0",
+      "status": "未完成",
+      "owner": "前端 Agent",
+      "acceptance": ["选择 Unicode 视频路径", "输入 timed JSON", "失败不产生半个项目", "成功后刷新 projection"],
+      "depends_on": ["P0-01"]
+    },
+    {
+      "id": "P0-03",
+      "title": "接通转写编辑和 ripple 删除",
+      "priority": "P0",
+      "status": "未完成",
+      "owner": "前后端 Agent",
+      "acceptance": ["提交 transcript.edit_word", "提交 clip.ripple_delete_range", "保留 source ID/range", "revision 正确增加"],
+      "depends_on": ["P0-01", "P0-02"]
+    },
+    {
+      "id": "P0-04",
+      "title": "让 render plan 真正剪辑媒体",
+      "priority": "P0",
+      "status": "未完成",
+      "owner": "后端 Agent",
+      "acceptance": ["Plan.Segments 驱动 trim/concat", "删除 8 秒后媒体和字幕都缩短 8 秒", "真实 FFmpeg 输出可播放"],
+      "depends_on": ["P0-03"]
+    },
+    {
+      "id": "P0-05",
+      "title": "完成 preview/export job executor",
+      "priority": "P0",
+      "status": "未完成",
+      "owner": "后端 Agent",
+      "acceptance": ["返回真实 PNG", "输出 H.264 MP4", "支持取消、失败、重试和 artifact current"],
+      "depends_on": ["P0-04"]
+    },
+    {
+      "id": "P0-06",
+      "title": "接通前端任务状态和恢复交互",
+      "priority": "P0",
+      "status": "未完成",
+      "owner": "前端 Agent",
+      "acceptance": ["显示真实进度", "取消真正停止任务", "失败可重试", "旧 revision 不显示为 current"],
+      "depends_on": ["P0-05"]
+    },
+    {
+      "id": "P0-07",
+      "title": "完成 Windows clean-install 验收",
+      "priority": "P0",
+      "status": "未完成",
+      "owner": "主 Agent",
+      "acceptance": ["Unicode 视频", "timed JSON", "改词", "删 8 秒", "预览", "导出", "取消/重试", "关闭重开", "undo/redo"],
+      "depends_on": ["P0-06"]
+    },
+    {
+      "id": "P1-01",
+      "title": "增加 SRT/VTT 和 local ASR",
+      "priority": "P1",
+      "status": "后续版本",
+      "owner": "待分配",
+      "acceptance": ["复用严格 timed transcript 校验边界"],
+      "depends_on": ["P0-07"]
+    },
+    {
+      "id": "P2-01",
+      "title": "增加知识点、引用和 AI 场景规划",
+      "priority": "P2",
+      "status": "后续版本",
+      "owner": "待分配",
+      "acceptance": ["所有建议带 transcript anchor 和审核状态"],
+      "depends_on": ["P0-07"]
+    }
+  ]
+}

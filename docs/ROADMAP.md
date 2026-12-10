@@ -1,38 +1,80 @@
-# Delivery roadmap (one working vertical slice at a time)
+# CutPilot 交付路线图
 
-## Milestone M0 | Verified foundation
-Wails official scaffold tested on Windows; Go reducer + schema aligned; sample 5s local media; renderer and FFmpeg spikes; licenses documented. Exit: tests and evidence, no UI promise.
+- 当前产品：P0 可用粗剪原型
+- 当前平台：Windows 桌面
+- P0 唯一验收入口：[`contracts/p0-rough-cut.md`](contracts/p0-rough-cut.md)
+- 当前实现状态：基础层已完成，真实桌面闭环未完成
 
-## M1 | P0 usable rough-cut prototype
-The creator imports one local Chinese talking-head video and a strict timed transcript, corrects text, selects a source range to delete, and receives a continuous local timeline with synchronized captions. CutPilot persists the project, supports undo/redo, previews the committed revision, and exports a local 1080p H.264 result through parameterized FFmpeg. P0 jobs may be in memory; cancellation or failure never changes canonical state and requires retry after process exit. SRT/VTT and local ASR are follow-up import adapters. Knowledge/citations, AI scene planning, Remotion, cloud TTS, multi-asset editing, relink, and advanced motion remain outside P0. Exit: a clean Windows installation passes the 60-second acceptance case in `docs/contracts/p0-rough-cut.md`.
+## M0：已验证基础
 
-## M1 follow-up | Educational editing
-After the P0 rough cut is usable, add deterministic chapter cards, cleanup proposals, knowledge and citation review, transcript-anchored scene plans, and offline fallbacks as separate contracts and acceptance cases.
+目标是建立可测试的桌面壳、Go 编辑域、Wails transport、媒体边界和渲染基础。
 
-## P0 implementation sequence
+当前结果：
 
-1. **Freeze domain and persistence contracts** — include source asset metadata, project snapshot versioning, retained clip segments, deterministic source-to-timeline mapping, and transactional Turn history. Keep imported source media external.
-2. **Connect persistent project lifecycle** — create/open the project directory, load the canonical snapshot, persist each Turn before updating the service projection, and close the store on application shutdown.
-3. **Implement strict import** — validate a local video, hash and probe it, parse the timed transcript, then commit asset, clip, and words atomically. JSON is the first format; SRT/VTT are adapters behind the same validation boundary.
-4. **Implement editing semantics** — word correction changes text only; ripple deletion splits retained source clips and concatenates the remaining timeline. Mapping and undo data must be deterministic and persisted.
-5. **Implement shared media plan** — derive subtitle cues and render inputs from the canonical source-to-timeline mapping. Use fixed, parameterized FFmpeg arguments for preview and export.
-6. **Connect the Windows UI** — use official generated Wails bindings to import, edit, delete, undo/redo, preview, export, cancel, and retry. The UI refreshes from committed Go projections.
-7. **Prove the vertical slice** — run focused Go tests, then a clean Windows smoke test using a 60-second fixture with Unicode paths. Frontend tests remain deferred until the user re-enables them; report that limitation clearly.
+- Go 编辑域、revision、Turn、snapshot、ripple mapping 已有实现；
+- SQLite 项目持久化基础已实现；
+- 本地媒体摘要、ffprobe 边界和严格 timed JSON 已实现；
+- Wails 生成 binding 和 TypeScript transport 已对齐；
+- render plan 和固定 FFmpeg argv 已实现；
+- 真实 Windows 媒体导入、预览、导出和 clean-install 证据仍待完成。
 
-Each step must preserve the acceptance cases in `docs/contracts/p0-rough-cut.md`. Do not start M1 follow-up or M2 work until the P0 vertical slice is proven on Windows.
+## M1：P0 可用粗剪原型
 
-## M2 | AI-directed educational motion
-Three coherent style packs; own Remotion title, formula, research, diagram, and chart components; transcript-anchored scene plans; key knowledge and citation ledger; custom media slots; scene recommendations with deterministic fallback; lightweight editable timeline. Exit: a realistic 3-minute teaching video assembled from one talking-head source has understandable visual explanations, and every displayed citation is either verified or visibly marked for review.
+用户导入一条本地中文口播视频和一份严格 timed JSON，修改转写文字，选择源区间删除，得到连续拼接的时间线和同步字幕，预览当前修订，导出本地 1080p H.264 MP4，关闭后重新打开项目继续编辑。
 
-## M3 | Agent director
-Task-routed models, typed tool loop, stage/validate/commit, budgets, incremental planning, 30 core evaluation cases. Exit: 12 edit intents with documented pass rates; offline fallback remains.
+P0 必须满足：
 
-## M4 | MotionGit compatibility + batch
-Safe import/render for proven compatible public `.motion` samples; 300-project template preset workflow and batch export queues; caches; performance report. Exit: no undocumented profile silently passes validation.
+1. 创建或打开一个干净的单视频项目；
+2. 使用 Unicode Windows 路径导入真实视频；
+3. 严格拒绝非法转写并且不产生半个项目；
+4. 修改文字不改变媒体时长；
+5. 删除中间 8 秒后媒体、字幕和时间线共同缩短 8 秒；
+6. 预览和导出共享同一份 render plan；
+7. 取消、失败和旧 revision 产物不污染规范项目状态；
+8. 关闭并重新打开后保留 revision、词、片段和 Turn 历史。
 
-## Explicit exclusions
-Complex multi-camera NLE, arbitrary template JS execution, plugin marketplace/paid MotionGit procurement automation, generative video, unlimited asset sources, cloud render and account system.
+### M1 当前剩余工作
 
-## M1 canonical user story
+- 前端视频和 transcript 输入；
+- 导入后的干净项目生命周期；
+- 前端文字编辑和 ripple 删除；
+- FFmpeg 对 retained segments 的真实 trim/concat；
+- preview/export executor；
+- job 进度、取消、失败、重试和 artifact current；
+- Wails 退出/重开；
+- Windows clean-install 验收。
 
-Given a Chinese Unicode source path, a creator imports one talking-head video. CutPilot extracts a transcript, proposes lesson chapters and key knowledge, highlights cleanup opportunities, generates reviewable educational motion suggestions, and lets the creator correct the transcript, accept or reject suggestions, inspect citation status, and export a synced 1080p H.264 file. The project can be copied and reopened; the source can be relinked; an interrupted export restores the latest committed edit state and exposes a retryable job. No source media is uploaded without an explicit cloud consent flow.
+## M1 后续：教育编辑能力
+
+只有 P0 在 Windows 上通过后，才开始：
+
+- SRT/VTT 和本地 ASR；
+- 确定性章节卡片；
+- cleanup proposals；
+- 知识点和引用审核；
+- transcript-anchored scene plan；
+- 离线 fallback。
+
+## M2：AI 教学动效
+
+在 P0 和教育编辑契约稳定后，再实现公式、图示、重点卡片、章节和可审核的 AI scene plan。每个场景必须保留转写锚点、模板版本、输入概念和审核状态。
+
+## M3：Agent 导演
+
+实现预算受控的 typed tool loop、规划/校验/提交流程、增量规划和离线 fallback。该阶段不改变 P0 的规范状态原则。
+
+## M4：批量和兼容性
+
+在经过验证的前提下增加 `.motion` 兼容、模板批量和导出队列。未经验证的第三方格式不得被默认为兼容。
+
+## 明确排除
+
+当前不做复杂多机位 NLE、任意模板 JavaScript、插件市场、未经授权的素材抓取、生成式视频、无限素材来源、云端渲染和账号系统。
+
+## 工作原则
+
+- 一次只推进一条可验收的垂直链路；
+- P0 contract 优先于旧版产品设想；
+- fixture、mock 和 placeholder 不算真实完成；
+- 每个需求必须能关联到代码、测试和验收证据；
+- 两个 Agent 的文件边界和交接规则见 [`双Agent并行开发规则.md`](双Agent并行开发规则.md)。

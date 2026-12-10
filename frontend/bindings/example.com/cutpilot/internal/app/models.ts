@@ -170,6 +170,12 @@ export interface importProjectEnvelope {
     "error"?: wireError | null;
 }
 
+export interface importProjectFilesRequest {
+    "project_id": string;
+    "video_path": string;
+    "transcript_path": string;
+}
+
 export interface importProjectRequest {
     "project_id": string;
     "video_path": string;

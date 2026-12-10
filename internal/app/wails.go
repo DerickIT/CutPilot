@@ -17,6 +17,7 @@ import (
 	"example.com/cutpilot/internal/media"
 	"example.com/cutpilot/internal/store"
 	"example.com/cutpilot/internal/transcript"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Service is the Wails-facing application facade.
@@ -319,6 +320,35 @@ func failCleanup(err wireError) cleanupProposalsEnvelope {
 	return cleanupProposalsEnvelope{Error: &err}
 }
 func failDispatch(err wireError) dispatchTurnEnvelope { return dispatchTurnEnvelope{Error: &err} }
+func (s *Service) SelectMediaFile() string {
+	result, err := application.Get().Dialog.OpenFile().SetTitle("选择本地视频").AddFilter("视频文件", "*.mp4;*.mov;*.mkv;*.avi").PromptForSingleSelection()
+	if err != nil {
+		return ""
+	}
+	return result
+}
+
+func (s *Service) SelectTranscriptFile() string {
+	result, err := application.Get().Dialog.OpenFile().SetTitle("选择 timed JSON 转写").AddFilter("JSON 文件", "*.json").PromptForSingleSelection()
+	if err != nil {
+		return ""
+	}
+	return result
+}
+
+type importProjectFilesRequest struct {
+	ProjectID      string `json:"project_id"`
+	VideoPath      string `json:"video_path"`
+	TranscriptPath string `json:"transcript_path"`
+}
+
+func (s *Service) ImportProjectFiles(request importProjectFilesRequest) importProjectEnvelope {
+	data, err := os.ReadFile(request.TranscriptPath)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "transcript_unavailable", Path: "transcript_path", Message: "timed transcript file is unavailable"}}
+	}
+	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: data})
+}
 
 // ImportProject validates a local video and strict timed transcript before
 // committing asset, clip, and words in one durable Turn.

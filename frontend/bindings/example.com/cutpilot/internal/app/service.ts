@@ -66,6 +66,10 @@ export function ImportProject(request: $models.importProjectRequest): $Cancellab
     return $Call.ByID(931542102, request);
 }
 
+export function ImportProjectFiles(request: $models.importProjectFilesRequest): $CancellablePromise<$models.importProjectEnvelope> {
+    return $Call.ByID(549286489, request);
+}
+
 /**
  * InspectPreviewFrame validates the requested project revision and timestamp,
  * then returns an explicit unavailable result until a renderer is integrated.
@@ -88,4 +92,12 @@ export function RetryJob(request: $models.JobRequest): $CancellablePromise<$mode
 
 export function SearchTemplates(request: $models.searchTemplatesRequest): $CancellablePromise<$models.searchTemplatesEnvelope> {
     return $Call.ByID(1489209023, request);
+}
+
+export function SelectMediaFile(): $CancellablePromise<string> {
+    return $Call.ByID(1898622618);
+}
+
+export function SelectTranscriptFile(): $CancellablePromise<string> {
+    return $Call.ByID(554792444);
 }

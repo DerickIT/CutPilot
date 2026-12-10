@@ -1,8 +1,11 @@
-# Future transport boundary
+# 前端 Transport 契约说明
 
-This Sprint 0 UI remains fixture-first. It does not instantiate Wails bindings, call HTTP, start a renderer worker, invoke FFmpeg, or use agent tools.
+- 本文件是实现说明，不替代 `docs/contracts/p0-rough-cut.md`。
+- 当前 P0 使用 Wails 官方生成 bindings；fixture 只用于测试和独立浏览器预览。
 
-`transport.ts` now provides a transport-neutral typed adapter seam and a validated fixture implementation. It accepts an injected invoker for a future official Wails generated shell, but it does not claim that shell or any generated method exists. The UI consumes a typed port whose responses preserve the planned envelope:
+## Wire 约定
+
+所有 response 使用：
 
 ```ts
 interface TransportResponse<T> {
@@ -13,8 +16,30 @@ interface TransportResponse<T> {
 }
 ```
 
-Read-only capabilities needed by the UI are `project_summary`, `get_transcript_range`, `find_words`, `get_scene_plan`, `get_timeline`, `search_templates`, `get_template_schema`, `get_cleanup_proposals`, and rate-limited `inspect_preview_frame`.
+成功响应不能包含 error，失败响应不能包含 data。`revision` 和微秒时间在 wire 层使用十进制字符串，进入 TypeScript 后转换为 `bigint`。
 
-User mutations must remain staged typed Ops validated before an atomic Turn: `cut_words`, `restore_words`, `add_template_instance`, `update_template_instance`, `remove_template_instance`, `configure_captions`, `set_audio`, `apply_style_pack`, and `resolve_cleanup_proposals`. Invalid requests must leave the projection unchanged. Undo/redo will map to inverse Ops in the Go-owned append-only log.
+## P0 能力
 
-The default App still uses fixture state and displays `FIXTURE / MOCK`. `App` may receive an explicitly injected `Transport`; `project.ts` then loads the summary, transcript, timeline, template descriptors, and cleanup proposal projection and displays `TRANSPORT / PROJECTION` only after a successful load. The adapter intentionally does not rename fixture actions as official Wails methods. Knowledge, citation, and visual proposal data remain frontend fixtures until their formal contract is published.
+当前能力标识保持英文，以匹配 Go 和 generated bindings。系统文件选择器已由 Go facade 提供，但前端尚未接入完整导入向导：
+
+```text
+project_summary
+get_transcript_range
+find_words
+get_scene_plan
+get_timeline
+search_templates
+get_template_schema
+get_cleanup_proposals
+inspect_preview_frame
+dispatch_turn
+import_project
+```
+
+P0 后续需要补齐 job 能力：`CreateJob`、`GetJob`、`ListJobs`、`CancelJob`、`RetryJob` 和 `ArtifactCurrent`。方法签名冻结后只能从 Go 生成 binding，不能由前端猜测。
+
+## 状态原则
+
+真实 transport 模式中，成功 mutation 后必须重新读取 Go projection。前端 reducer 只能保存交互态、选择态和 fixture fallback，不能成为规范项目状态。
+
+fixture transport 必须明确返回 `fixture_only`、`preview_unavailable` 等状态，不得伪装为真实媒体导入、预览或导出成功。
