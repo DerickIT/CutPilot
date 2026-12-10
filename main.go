@@ -5,6 +5,8 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
+	"path/filepath"
 
 	"example.com/cutpilot/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -14,11 +16,19 @@ import (
 var assets embed.FS
 
 func main() {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	service, err := app.NewPersistentService(filepath.Join(configDir, "CutPilot", "project"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	wailsApp := application.New(application.Options{
 		Name:        "CutPilot",
 		Description: "Local educational video editor",
 		Services: []application.Service{
-			application.NewService(app.NewService()),
+			application.NewService(service),
 		},
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		Mac:    application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},

@@ -28,6 +28,7 @@ export type Capability =
   | 'get_cleanup_proposals'
   | 'inspect_preview_frame'
   | 'dispatch_turn'
+  | 'import_project'
 export interface TimeRange {
   readonly startUs: bigint
   readonly endUs: bigint
@@ -129,10 +130,54 @@ export interface InspectPreviewFrameResponse {
   readonly height: number
 }
 
-/**
- * The Go-owned Turn stays opaque here until the shared command DTO is integrated.
- * The adapter still keeps dispatch behind one typed method and never mutates it.
- */
+export interface ImportProjectRequest {
+  readonly projectId: string
+  readonly videoPath: string
+  readonly transcriptJSON: Uint8Array
+}
+export interface ImportProjectResponse {
+  readonly projectId: string
+  readonly revision: bigint
+  readonly assetId: string
+  readonly durationUs: bigint
+  readonly wordCount: number
+}
+
+export interface WireRange {
+  readonly start_us: string
+  readonly end_us: string
+}
+export interface WireOverlay {
+  readonly id: string
+  readonly template_id: string
+  readonly lane: string
+  readonly start_us: string
+  readonly duration_us: string
+  readonly anchor?: { readonly word_id: string; readonly offset_us: string }
+}
+export interface WireOp {
+  readonly kind: string
+  readonly asset?: { readonly id: string; readonly role: string; readonly duration_us: string; readonly source_path?: string; readonly digest?: string }
+  readonly clip?: { readonly id: string; readonly asset_id: string; readonly source: WireRange }
+  readonly word?: { readonly id: string; readonly source: WireRange; readonly text: string }
+  readonly overlay?: WireOverlay
+  readonly id?: string
+  readonly word_id?: string
+  readonly text?: string
+  readonly words?: readonly { readonly id: string; readonly source: WireRange; readonly text: string }[]
+  readonly source?: WireRange
+  readonly range?: WireRange
+  readonly index?: number
+  readonly overlay_snapshot?: readonly WireOverlay[]
+  readonly clip_snapshot?: readonly { readonly id: string; readonly asset_id: string; readonly source: WireRange }[]
+}
+export interface WireTurn {
+  readonly id: string
+  readonly project_id: string
+  readonly base_revision: string
+  readonly actor: string
+  readonly ops: readonly WireOp[]
+}
 export interface DispatchTurnRequest {
   readonly turn: WireTurn
 }
@@ -151,6 +196,7 @@ export interface Transport {
   getCleanupProposals(request?: CleanupProposalsRequest): Promise<TransportResponse<CleanupProposalsResponse>>
   inspectPreviewFrame(request: InspectPreviewFrameRequest): Promise<TransportResponse<InspectPreviewFrameResponse>>
   dispatchTurn(request: DispatchTurnRequest): Promise<TransportResponse<DispatchTurnResponse>>
+  importProject(request: ImportProjectRequest): Promise<TransportResponse<ImportProjectResponse>>
 }
 
 /**
@@ -174,6 +220,8 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'get_template_schema': return WailsService.Service.GetTemplateSchema(request as { template_id: string })
         case 'get_cleanup_proposals': return WailsService.Service.GetCleanupProposals()
         case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { project_id: string; revision: string; time_us: string })
+        case 'dispatch_turn': return WailsService.Service.DispatchTurn(request as Parameters<typeof WailsService.Service.DispatchTurn>[0])
+        case 'import_project': return WailsService.Service.ImportProject(request as { project_id: string; video_path: string; transcript_json: string | null })
         default: throw new TransportProtocolError(`unsupported Wails capability: ${capability}`)
       }
     },
@@ -449,6 +497,23 @@ function decodeDispatchTurn(value: unknown): DispatchTurnResponse {
   return { revision: decodeUint64(response.revision, 'dispatch_turn.revision') }
 }
 
+function decodeImportProject(value: unknown): ImportProjectResponse {
+  const response = objectRecord(value, 'import project')
+  return {
+    projectId: requiredString(response.project_id, 'import_project.project_id'),
+    revision: decodeUint64(response.revision, 'import_project.revision'),
+    assetId: requiredString(response.asset_id, 'import_project.asset_id'),
+    durationUs: decodeInt64(response.duration_us, 'import_project.duration_us'),
+    wordCount: requiredSafeNumber(response.word_count, 'import_project.word_count'),
+  }
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
 function requestRange(range: TimeRange): { start_us: string; end_us: string } {
   return { start_us: encodeInt64(range.startUs, 'range.start_us'), end_us: encodeInt64(range.endUs, 'range.end_us') }
 }
@@ -479,6 +544,11 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
         : await invoker.invoke('dispatch_turn', request)
       return decodeTransportResponse(response, decodeDispatchTurn)
     },
+    importProject: (request) => call('import_project', {
+      project_id: request.projectId,
+      video_path: request.videoPath,
+      transcript_json: encodeBase64(request.transcriptJSON),
+    }, decodeImportProject),
   }
 }
 
@@ -537,6 +607,7 @@ function createFixtureTransport(): Transport {
       warnings: [`requested preview at revision ${revision} and time ${timeUs}us`],
     }),
     dispatchTurn: async ({ turn }) => ({ ok: true, data: { turn, revision: 1n } }),
+    importProject: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot import local media' } }),
   }
 }
 

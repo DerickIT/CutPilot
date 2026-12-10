@@ -155,6 +155,27 @@ export interface findWordsRequest {
     "query": string;
 }
 
+export interface importProjectData {
+    "project_id": string;
+    "revision": string;
+    "asset_id": string;
+    "duration_us": string;
+    "word_count": number;
+}
+
+export interface importProjectEnvelope {
+    "ok": boolean;
+    "data"?: importProjectData | null;
+    "warnings"?: string[] | null;
+    "error"?: wireError | null;
+}
+
+export interface importProjectRequest {
+    "project_id": string;
+    "video_path": string;
+    "transcript_json": string | null;
+}
+
 export interface projectSummaryData {
     "project_id": string;
     "revision": string;
@@ -242,6 +263,8 @@ export interface wireAsset {
     "id": string;
     "role": string;
     "duration_us": string;
+    "source_path"?: string;
+    "digest"?: string;
 }
 
 export interface wireClip {
@@ -271,6 +294,7 @@ export interface wireOp {
     "range"?: wireRange;
     "index"?: number;
     "overlay_snapshot"?: wireOverlay[] | null;
+    "clip_snapshot"?: wireClip[] | null;
 }
 
 export interface wireOverlay {

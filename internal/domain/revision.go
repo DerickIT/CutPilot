@@ -113,6 +113,7 @@ func cloneTurn(turn Turn) Turn {
 	for i := range clone.Ops {
 		clone.Ops[i].Words = append([]Word(nil), turn.Ops[i].Words...)
 		clone.Ops[i].OverlaySnapshot = cloneOverlays(turn.Ops[i].OverlaySnapshot)
+		clone.Ops[i].ClipSnapshot = append([]Clip(nil), turn.Ops[i].ClipSnapshot...)
 		if turn.Ops[i].Asset != nil {
 			asset := *turn.Ops[i].Asset
 			clone.Ops[i].Asset = &asset

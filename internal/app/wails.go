@@ -7,12 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 
 	"example.com/cutpilot/internal/domain"
 	"example.com/cutpilot/internal/jobs"
+	"example.com/cutpilot/internal/media"
+	"example.com/cutpilot/internal/store"
+	"example.com/cutpilot/internal/transcript"
 )
 
 // Service is the Wails-facing application facade.
@@ -20,23 +24,46 @@ type Service struct {
 	mu      sync.Mutex
 	project domain.RevisionedState
 	jobs    *jobs.Registry
+	store   *store.Store
 }
 
-func NewService() *Service {
+func fixtureState() domain.State {
 	state := domain.NewState()
 	state.Assets["a1"] = domain.Asset{ID: "a1", Role: "main", DurationUS: 10_000_000}
 	state.Clips = []domain.Clip{{ID: "c1", AssetID: "a1", Source: domain.Range{Start: 0, End: 10_000_000}}}
 	state.Words = []domain.Word{{ID: "w_00001", Source: domain.Range{Start: 100_000, End: 400_000}, Text: "大家好"}}
-	state.Overlays = []domain.Overlay{{
-		ID: "o1", TemplateID: "builtin/title-card@0.1.0", Lane: "title",
-		StartUS: 100_000, DurationUS: 1_500_000,
-		Anchor: &domain.Anchor{WordID: "w_00001", OffsetUS: 0},
-	}}
-	project, err := domain.NewRevisionedState("fixture-project", state)
+	state.Overlays = []domain.Overlay{{ID: "o1", TemplateID: "builtin/title-card@0.1.0", Lane: "title", StartUS: 100_000, DurationUS: 1_500_000, Anchor: &domain.Anchor{WordID: "w_00001", OffsetUS: 0}}}
+	return state
+}
+
+func NewService() *Service {
+	project, err := domain.NewRevisionedState("fixture-project", fixtureState())
 	if err != nil {
 		panic(err)
 	}
 	return &Service{project: project, jobs: jobs.NewRegistry()}
+}
+
+func NewPersistentService(projectDir string) (*Service, error) {
+	persistent, err := store.Open(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	project, err := persistent.Load(context.Background(), "fixture-project")
+	if errors.Is(err, store.ErrProjectNotFound) {
+		project, err = persistent.Create(context.Background(), "fixture-project", fixtureState())
+	}
+	if err != nil {
+		_ = persistent.Close()
+		return nil, err
+	}
+	revisioned, err := domain.NewRevisionedState(project.ProjectID, project.State)
+	if err != nil {
+		_ = persistent.Close()
+		return nil, err
+	}
+	revisioned.Revision = project.Revision
+	return &Service{project: revisioned, jobs: jobs.NewRegistry(), store: persistent}, nil
 }
 
 type wireError struct {
@@ -71,6 +98,8 @@ type wireAsset struct {
 	ID         string `json:"id"`
 	Role       string `json:"role"`
 	DurationUS string `json:"duration_us"`
+	SourcePath string `json:"source_path,omitempty"`
+	Digest     string `json:"digest,omitempty"`
 }
 
 type wireClip struct {
@@ -113,6 +142,7 @@ type wireOp struct {
 	Range           wireRange     `json:"range,omitempty"`
 	Index           int           `json:"index,omitempty"`
 	OverlaySnapshot []wireOverlay `json:"overlay_snapshot,omitempty"`
+	ClipSnapshot    []wireClip    `json:"clip_snapshot,omitempty"`
 }
 
 type wireTurn struct {
@@ -227,6 +257,27 @@ type dispatchTurnEnvelope struct {
 	Error    *wireError            `json:"error,omitempty"`
 }
 
+type importProjectRequest struct {
+	ProjectID      string `json:"project_id"`
+	VideoPath      string `json:"video_path"`
+	TranscriptJSON []byte `json:"transcript_json"`
+}
+
+type importProjectData struct {
+	ProjectID  string `json:"project_id"`
+	Revision   string `json:"revision"`
+	AssetID    string `json:"asset_id"`
+	DurationUS string `json:"duration_us"`
+	WordCount  int    `json:"word_count"`
+}
+
+type importProjectEnvelope struct {
+	OK       bool               `json:"ok"`
+	Data     *importProjectData `json:"data,omitempty"`
+	Warnings []string           `json:"warnings,omitempty"`
+	Error    *wireError         `json:"error,omitempty"`
+}
+
 func okProjectSummary(data projectSummaryData) projectSummaryResponse {
 	return projectSummaryResponse{OK: true, Data: &data}
 }
@@ -250,6 +301,9 @@ func okCleanup(data cleanupProposalsResponse) cleanupProposalsEnvelope {
 func okDispatch(data dispatchTurnResponse) dispatchTurnEnvelope {
 	return dispatchTurnEnvelope{OK: true, Data: &data}
 }
+func okImport(data importProjectData) importProjectEnvelope {
+	return importProjectEnvelope{OK: true, Data: &data}
+}
 
 func failProjectSummary(err wireError) projectSummaryResponse {
 	return projectSummaryResponse{Error: &err}
@@ -265,6 +319,53 @@ func failCleanup(err wireError) cleanupProposalsEnvelope {
 	return cleanupProposalsEnvelope{Error: &err}
 }
 func failDispatch(err wireError) dispatchTurnEnvelope { return dispatchTurnEnvelope{Error: &err} }
+
+// ImportProject validates a local video and strict timed transcript before
+// committing asset, clip, and words in one durable Turn.
+func (s *Service) ImportProject(request importProjectRequest) importProjectEnvelope {
+	if strings.TrimSpace(request.ProjectID) == "" {
+		return importProjectEnvelope{Error: &wireError{Code: "project_id_required", Path: "project_id", Message: "project id is required"}}
+	}
+	s.mu.Lock()
+	projectID := s.project.ProjectID
+	baseRevision := s.project.Revision
+	s.mu.Unlock()
+	if request.ProjectID != projectID {
+		return importProjectEnvelope{Error: &wireError{Code: "project_mismatch", Path: "project_id", Message: "project id does not match the current project"}}
+	}
+	probePath := os.Getenv("CUTPILOT_MEDIA_FFPROBE_PATH")
+	if probePath == "" {
+		probePath = "ffprobe"
+	}
+	probe, err := media.NewProbeService(media.ProbeConfig{ExecutablePath: probePath})
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "probe_failed", Path: "video_path", Message: "media probe is unavailable"}}
+	}
+	imported, err := media.ImportSource(context.Background(), probe, request.VideoPath)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "media_unavailable", Path: "video_path", Message: err.Error()}}
+	}
+	words, err := transcript.ParseJSON(request.TranscriptJSON, domain.US(imported.Probe.DurationUS))
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "transcript_invalid", Path: "transcript_json", Message: err.Error()}}
+	}
+	turn := domain.Turn{
+		ID:           request.ProjectID + ":import:" + imported.Asset.ID,
+		ProjectID:    request.ProjectID,
+		BaseRevision: baseRevision,
+		Actor:        "import",
+		Ops: []domain.Op{
+			{Kind: domain.OpAddAsset, Asset: &imported.Asset},
+			{Kind: domain.OpAddClip, Clip: &imported.Clip},
+			{Kind: domain.OpSetTranscript, Words: words},
+		},
+	}
+	response := s.DispatchTurn(dispatchTurnRequest{Turn: encodeTurn(turn)})
+	if !response.OK {
+		return importProjectEnvelope{Error: response.Error}
+	}
+	return okImport(importProjectData{ProjectID: request.ProjectID, Revision: response.Data.Revision, AssetID: imported.Asset.ID, DurationUS: strconv.FormatInt(int64(imported.Asset.DurationUS), 10), WordCount: len(words)})
+}
 
 func (s *Service) ProjectSummary() projectSummaryResponse {
 	s.mu.Lock()
@@ -357,6 +458,26 @@ func (s *Service) DispatchTurn(request dispatchTurnRequest) dispatchTurnEnvelope
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.store != nil {
+		committed, err := s.store.ApplyTurn(context.Background(), turn)
+		if err != nil {
+			return failDispatch(toWireError(err, "turn"))
+		}
+		current := committed.Project
+		if committed.Duplicate {
+			current, err = s.store.Load(context.Background(), turn.ProjectID)
+			if err != nil {
+				return failDispatch(toWireError(err, "turn"))
+			}
+		}
+		next, err := domain.NewRevisionedState(current.ProjectID, current.State)
+		if err != nil {
+			return failDispatch(toWireError(err, "turn"))
+		}
+		next.Revision = current.Revision
+		s.project = next
+		return okDispatch(dispatchTurnResponse{Turn: encodeTurn(turn), Revision: strconv.FormatUint(current.Revision, 10)})
+	}
 	next, _, err := domain.ApplyRevisionTurn(s.project, turn)
 	if err != nil {
 		return failDispatch(toWireError(err, "turn"))
@@ -417,7 +538,7 @@ func decodeAsset(value *wireAsset) (*domain.Asset, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &domain.Asset{ID: value.ID, Role: value.Role, DurationUS: domain.US(duration)}, nil
+	return &domain.Asset{ID: value.ID, Role: value.Role, DurationUS: domain.US(duration), SourcePath: value.SourcePath, Digest: value.Digest}, nil
 }
 
 func decodeClip(value *wireClip) (*domain.Clip, error) {
@@ -506,7 +627,15 @@ func decodeOp(value wireOp) (domain.Op, error) {
 		}
 		overlays = append(overlays, *item)
 	}
-	return domain.Op{Kind: domain.OpKind(value.Kind), Asset: asset, Clip: clip, Word: word, Overlay: overlay, ID: value.ID, WordID: value.WordID, Text: value.Text, Words: words, Source: source, Range: rangeValue, Index: value.Index, OverlaySnapshot: overlays}, nil
+	clips := make([]domain.Clip, 0, len(value.ClipSnapshot))
+	for i := range value.ClipSnapshot {
+		item, itemErr := decodeClip(&value.ClipSnapshot[i])
+		if itemErr != nil {
+			return domain.Op{}, itemErr
+		}
+		clips = append(clips, *item)
+	}
+	return domain.Op{Kind: domain.OpKind(value.Kind), Asset: asset, Clip: clip, Word: word, Overlay: overlay, ID: value.ID, WordID: value.WordID, Text: value.Text, Words: words, Source: source, Range: rangeValue, Index: value.Index, OverlaySnapshot: overlays, ClipSnapshot: clips}, nil
 }
 
 func decodeTurn(value wireTurn) (domain.Turn, error) {
@@ -562,8 +691,41 @@ func encodeOverlays(values []domain.Overlay) []wireOverlay {
 	}
 	return result
 }
+func encodeOp(value domain.Op) wireOp {
+	result := wireOp{
+		Kind:            string(value.Kind),
+		ID:              value.ID,
+		WordID:          value.WordID,
+		Text:            value.Text,
+		Index:           value.Index,
+		Source:          encodeRange(value.Source),
+		Range:           encodeRange(value.Range),
+		Words:           encodeWords(value.Words),
+		OverlaySnapshot: encodeOverlays(value.OverlaySnapshot),
+		ClipSnapshot:    encodeClips(value.ClipSnapshot),
+	}
+	if value.Asset != nil {
+		result.Asset = &wireAsset{ID: value.Asset.ID, Role: value.Asset.Role, DurationUS: strconv.FormatInt(int64(value.Asset.DurationUS), 10), SourcePath: value.Asset.SourcePath, Digest: value.Asset.Digest}
+	}
+	if value.Clip != nil {
+		result.Clip = &wireClip{ID: value.Clip.ID, AssetID: value.Clip.AssetID, Source: encodeRange(value.Clip.Source)}
+	}
+	if value.Word != nil {
+		word := encodeWord(*value.Word)
+		result.Word = &word
+	}
+	if value.Overlay != nil {
+		overlay := encodeOverlay(*value.Overlay)
+		result.Overlay = &overlay
+	}
+	return result
+}
+
 func encodeTurn(value domain.Turn) wireTurn {
 	result := wireTurn{ID: value.ID, ProjectID: value.ProjectID, BaseRevision: strconv.FormatUint(value.BaseRevision, 10), Actor: value.Actor, Ops: make([]wireOp, len(value.Ops))}
+	for i, op := range value.Ops {
+		result.Ops[i] = encodeOp(op)
+	}
 	return result
 }
 

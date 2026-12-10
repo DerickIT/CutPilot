@@ -20,6 +20,7 @@ const transport: Transport = {
   getCleanupProposals: async () => response({ ops: [{ kind: 'cleanup_proposal', id: 'cleanup-1', start_word_id: 'w1', end_word_id: 'w2', reason: '停顿' }] }),
   inspectPreviewFrame: async () => response({ image: '', mimeType: 'image/png', encoding: 'base64', timeUs: 0n, sourceRevision: 0n, width: 1, height: 1 }),
   dispatchTurn: async () => response({ revision: 8n }),
+  importProject: async () => response({ projectId: 'p1', revision: 8n, assetId: 'asset-1', durationUs: 10_000_000n, wordCount: 2 }),
 }
 
 describe('project projection', () => {

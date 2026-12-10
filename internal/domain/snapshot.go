@@ -76,7 +76,7 @@ func validateSnapshotShape(raw json.RawMessage) error {
 		if err := validateSnapshotFields(assetFields, "asset", []string{
 			"id", "role", "duration_us",
 		}, []string{
-			"id", "role", "duration_us",
+			"id", "role", "duration_us", "source_path", "digest",
 		}); err != nil {
 			return err
 		}

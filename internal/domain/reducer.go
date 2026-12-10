@@ -7,22 +7,24 @@ import (
 type OpKind string
 
 const (
-	OpAddAsset          OpKind = "asset.add"
-	OpRemoveAsset       OpKind = "asset.remove"
-	OpAddClip           OpKind = "clip.add"
-	OpRemoveClip        OpKind = "clip.remove"
-	OpRestoreClip       OpKind = "clip.restore"
-	OpSetTranscript     OpKind = "transcript.set"
-	OpRestoreTranscript OpKind = "transcript.restore"
-	OpEditWord          OpKind = "transcript.edit_word"
-	OpAddWord           OpKind = "transcript.add_word"
-	OpRemoveWord        OpKind = "transcript.remove_word"
-	OpDeleteSourceRange OpKind = "clip.delete_range"
-	OpDeleteRange       OpKind = OpDeleteSourceRange
-	OpAddOverlay        OpKind = "overlay.add"
-	OpRemoveOverlay     OpKind = "overlay.remove"
-	OpRestoreOverlay    OpKind = "overlay.restore"
-	OpUpdateOverlay     OpKind = "overlay.update"
+	OpAddAsset                OpKind = "asset.add"
+	OpRemoveAsset             OpKind = "asset.remove"
+	OpAddClip                 OpKind = "clip.add"
+	OpRemoveClip              OpKind = "clip.remove"
+	OpRestoreClip             OpKind = "clip.restore"
+	OpSetTranscript           OpKind = "transcript.set"
+	OpRestoreTranscript       OpKind = "transcript.restore"
+	OpEditWord                OpKind = "transcript.edit_word"
+	OpAddWord                 OpKind = "transcript.add_word"
+	OpRemoveWord              OpKind = "transcript.remove_word"
+	OpDeleteSourceRange       OpKind = "clip.delete_range"
+	OpRippleDeleteSourceRange OpKind = "clip.ripple_delete_range"
+	OpRestoreRipple           OpKind = "clip.restore_ripple"
+	OpDeleteRange             OpKind = OpDeleteSourceRange
+	OpAddOverlay              OpKind = "overlay.add"
+	OpRemoveOverlay           OpKind = "overlay.remove"
+	OpRestoreOverlay          OpKind = "overlay.restore"
+	OpUpdateOverlay           OpKind = "overlay.update"
 )
 
 type Op struct {
@@ -39,6 +41,7 @@ type Op struct {
 	Range           Range     `json:"range,omitempty"`
 	Index           int       `json:"index,omitempty"`
 	OverlaySnapshot []Overlay `json:"overlay_snapshot,omitempty"`
+	ClipSnapshot    []Clip    `json:"clip_snapshot,omitempty"`
 }
 
 type Turn struct {
@@ -173,6 +176,59 @@ func Apply(in State, op Op) (State, Op, error) {
 		old := s.Words[i].Text
 		s.Words[i].Text = op.Text
 		inverse = Op{Kind: OpEditWord, WordID: op.WordID, Text: old}
+
+	case OpRippleDeleteSourceRange:
+		r := op.Source
+		if !r.Valid() {
+			r = op.Range
+		}
+		if !r.Valid() {
+			return in, Op{}, invalid("source_range", "range must be non-empty and non-negative")
+		}
+		oldClips := append([]Clip(nil), s.Clips...)
+		oldWords := append([]Word(nil), s.Words...)
+		oldOverlays := cloneOverlays(s.Overlays)
+		clips, err := RippleDelete(s.Clips, r)
+		if err != nil {
+			return in, Op{}, err
+		}
+		s.Clips = clips
+		kept := make([]Word, 0, len(s.Words))
+		for _, word := range s.Words {
+			if !word.Source.Overlaps(r) {
+				kept = append(kept, word)
+			}
+		}
+		s.Words = kept
+		if err := reanchorOverlays(&s, oldWords, false); err != nil {
+			return in, Op{}, err
+		}
+		inverse = Op{Kind: OpRestoreRipple, ClipSnapshot: oldClips, Words: oldWords, OverlaySnapshot: oldOverlays}
+
+	case OpRestoreRipple:
+		if len(op.ClipSnapshot) == 0 {
+			return in, Op{}, invalid("clip_restore", "clip snapshot is required")
+		}
+		oldClips := append([]Clip(nil), s.Clips...)
+		oldWords := append([]Word(nil), s.Words...)
+		oldOverlays := cloneOverlays(s.Overlays)
+		for _, clip := range op.ClipSnapshot {
+			if err := validateClip(s, clip); err != nil {
+				return in, Op{}, err
+			}
+		}
+		s.Clips = append([]Clip(nil), op.ClipSnapshot...)
+		words, err := cloneAndValidateWords(op.Words)
+		if err != nil {
+			return in, Op{}, err
+		}
+		s.Words = words
+		overlays, err := cloneAndValidateOverlays(s, op.OverlaySnapshot)
+		if err != nil {
+			return in, Op{}, err
+		}
+		s.Overlays = overlays
+		inverse = Op{Kind: OpRestoreRipple, ClipSnapshot: oldClips, Words: oldWords, OverlaySnapshot: oldOverlays}
 
 	case OpDeleteSourceRange:
 		r := op.Source
@@ -393,7 +449,7 @@ func validateOverlay(s State, o Overlay, replacing int) error {
 		if wordIndex < 0 {
 			return invalid("anchor", o.ID)
 		}
-		start, ok := addUS(s.Words[wordIndex].Source.Start, o.Anchor.OffsetUS)
+		start, ok := overlayAnchorTime(s, s.Words[wordIndex], o.Anchor.OffsetUS)
 		if !ok || start < 0 || start != o.StartUS {
 			return invalid("anchor_time", o.ID)
 		}
@@ -427,7 +483,7 @@ func validateOverlayAgainst(s State, o Overlay, existing []Overlay) error {
 		if o.Anchor.WordID == "" || wordIndex < 0 {
 			return invalid("anchor", o.ID)
 		}
-		start, valid := addUS(s.Words[wordIndex].Source.Start, o.Anchor.OffsetUS)
+		start, valid := overlayAnchorTime(s, s.Words[wordIndex], o.Anchor.OffsetUS)
 		if !valid || start < 0 || start != o.StartUS {
 			return invalid("anchor_time", o.ID)
 		}
@@ -445,6 +501,17 @@ func validateOverlayAgainst(s State, o Overlay, existing []Overlay) error {
 }
 
 func reanchorOverlays(s *State, oldWords []Word, replacement bool) error {
+	var mapping *Mapping
+	assetID := ""
+	if len(s.Clips) > 0 {
+		segments, err := TimelineSegments(s.Clips)
+		if err == nil {
+			mapping, err = NewMapping(segments)
+			if err == nil && len(segments) > 0 {
+				assetID = segments[0].AssetID
+			}
+		}
+	}
 	for i := range s.Overlays {
 		o := &s.Overlays[i]
 		if o.Anchor == nil {
@@ -453,7 +520,7 @@ func reanchorOverlays(s *State, oldWords []Word, replacement bool) error {
 		oldIndex := wordIndex(oldWords, o.Anchor.WordID)
 		newIndex := wordIndex(s.Words, o.Anchor.WordID)
 		if newIndex >= 0 {
-			if err := setOverlayAnchor(o, s.Words[newIndex]); err != nil {
+			if err := setOverlayAnchorMapped(o, s.Words[newIndex], mapping, assetID); err != nil {
 				return err
 			}
 			continue
@@ -473,7 +540,7 @@ func reanchorOverlays(s *State, oldWords []Word, replacement bool) error {
 			o.Anchor = nil
 			continue
 		}
-		if err := setOverlayAnchor(o, candidate); err != nil {
+		if err := setOverlayAnchorMapped(o, candidate, mapping, assetID); err != nil {
 			return err
 		}
 	}
@@ -520,6 +587,45 @@ func nearestReplacementWord(words []Word, target Range) (Word, bool) {
 func setOverlayAnchor(o *Overlay, word Word) error {
 	start, ok := addUS(word.Source.Start, o.Anchor.OffsetUS)
 	if !ok || start < 0 {
+		return invalid("anchor_time", o.ID)
+	}
+	o.Anchor = &Anchor{WordID: word.ID, OffsetUS: o.Anchor.OffsetUS}
+	o.StartUS = start
+	return nil
+}
+
+func overlayAnchorTime(s State, word Word, offset US) (US, bool) {
+	source, ok := addUS(word.Source.Start, offset)
+	if !ok || source < 0 {
+		return 0, false
+	}
+	if len(s.Clips) == 0 {
+		return source, true
+	}
+	segments, err := TimelineSegments(s.Clips)
+	if err != nil || len(segments) == 0 {
+		return source, true
+	}
+	mapping, err := NewMapping(segments)
+	if err != nil {
+		return source, true
+	}
+	if timeline, mapped := mapping.SrcToTL(segments[0].AssetID, source); mapped {
+		return timeline, true
+	}
+	return source, true
+}
+
+func setOverlayAnchorMapped(o *Overlay, word Word, mapping *Mapping, assetID string) error {
+	if mapping == nil || assetID == "" {
+		return setOverlayAnchor(o, word)
+	}
+	source, ok := addUS(word.Source.Start, o.Anchor.OffsetUS)
+	if !ok || source < 0 {
+		return invalid("anchor_time", o.ID)
+	}
+	start, ok := mapping.SrcToTL(assetID, source)
+	if !ok {
 		return invalid("anchor_time", o.ID)
 	}
 	o.Anchor = &Anchor{WordID: word.ID, OffsetUS: o.Anchor.OffsetUS}

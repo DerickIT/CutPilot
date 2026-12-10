@@ -24,6 +24,8 @@ type Asset struct {
 	ID         string `json:"id"`
 	Role       string `json:"role"`
 	DurationUS US     `json:"duration_us"`
+	SourcePath string `json:"source_path,omitempty"`
+	Digest     string `json:"digest,omitempty"`
 }
 
 type Clip struct {
