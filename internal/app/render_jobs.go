@@ -108,10 +108,7 @@ func (s *Service) runExport(jobID string, state domain.State, revision uint64, a
 		if _, err := s.jobs.Progress(jobID, 25); err != nil {
 			return err
 		}
-		ffmpegPath := strings.TrimSpace(os.Getenv("CUTPILOT_FFMPEG_PATH"))
-		if ffmpegPath == "" {
-			ffmpegPath = "ffmpeg"
-		}
+		ffmpegPath := resolveToolPath("CUTPILOT_FFMPEG_PATH", "ffmpeg")
 		if _, err := render.Run(ctx, runner, render.Request{FFmpegPath: ffmpegPath, Plan: plan, Subtitle: subtitlePath, Output: outputPath, Mode: render.ModeExport}); err != nil {
 			return err
 		}

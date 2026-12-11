@@ -378,10 +378,7 @@ func (s *Service) ImportProject(request importProjectRequest) importProjectEnvel
 	}
 	probe := configuredProbe
 	if probe == nil {
-		probePath := os.Getenv("CUTPILOT_MEDIA_FFPROBE_PATH")
-		if probePath == "" {
-			probePath = "ffprobe"
-		}
+		probePath := resolveToolPath("CUTPILOT_MEDIA_FFPROBE_PATH", "ffprobe")
 		var err error
 		probe, err = media.NewProbeService(media.ProbeConfig{ExecutablePath: probePath})
 		if err != nil {

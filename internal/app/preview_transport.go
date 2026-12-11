@@ -126,10 +126,7 @@ func (s *Service) inspectPreviewFrameContext(ctx context.Context, request Previe
 	if domain.US(timeUS) >= plan.Duration {
 		return previewFrameFailure("time_out_of_range", "time_us", "time_us must be within the retained timeline duration")
 	}
-	ffmpegPath := strings.TrimSpace(os.Getenv("CUTPILOT_FFMPEG_PATH"))
-	if ffmpegPath == "" {
-		ffmpegPath = "ffmpeg"
-	}
+	ffmpegPath := resolveToolPath("CUTPILOT_FFMPEG_PATH", "ffmpeg")
 	if runner == nil {
 		runner = media.ExecRunner{}
 	}
