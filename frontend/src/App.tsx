@@ -453,7 +453,7 @@ function App({ transport }: AppProps) {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 250))
         if (generation !== exportPollGeneration.current) return
         const next = await activeTransport.getJob({ projectId: projection.projectId, id: job.id })
-        if (!next.ok || !next.data) throw new Error(next.error?.message ?? '导出任务状态读取失败。')
+        if (!next.ok || !next.data) throw new Error(formatTransportError(next.error, '导出任务状态读取失败。'))
         snapshot = next.data
         setExportProgress(snapshot.progress)
       }
@@ -470,7 +470,7 @@ function App({ transport }: AppProps) {
       } else {
         setExportStatus('failed')
         setExportRetryAvailable(Boolean(snapshot.failure?.retryable))
-        setNotice({ tone: 'error', text: snapshot.failure?.message ?? '导出任务失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(snapshot.failure, '导出任务失败。') })
       }
     } catch (error: unknown) {
       setExportStatus('failed')
@@ -519,7 +519,7 @@ function App({ transport }: AppProps) {
       } else {
         setExportStatus('failed')
         setExportRetryAvailable(Boolean(snapshot.failure?.retryable))
-        setNotice({ tone: 'error', text: snapshot.failure?.message ?? '导出任务失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(snapshot.failure, '导出任务失败。') })
       }
     } catch (error: unknown) {
       setExportStatus('failed')
