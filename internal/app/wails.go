@@ -818,6 +818,12 @@ func encodeTurn(value domain.Turn) wireTurn {
 }
 
 func toWireError(err error, path string) wireError {
+	if errors.Is(err, store.ErrStaleRevision) {
+		return wireError{Code: "stale_revision", Path: path, Message: "base revision does not match current revision"}
+	}
+	if errors.Is(err, store.ErrTurnConflict) {
+		return wireError{Code: "turn_conflict", Path: path, Message: "turn id conflicts with a different payload"}
+	}
 	var validation *domain.ValidationError
 	if errors.As(err, &validation) {
 		return wireError{Code: validation.Code, Path: path, Message: validation.Error()}
