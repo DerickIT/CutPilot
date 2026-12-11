@@ -61,7 +61,7 @@ describe('fixture editor workflow', () => {
   it('shows import context and explicit fixture status', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
-    expect(screen.getAllByText('FIXTURE / MOCK')[0]).toBeVisible()
+    expect(screen.getAllByText('FIXTURE / PREVIEW ONLY')[0]).toBeVisible()
     expect(screen.getByText('本地优先，原始媒体不会自动上传。')).toBeVisible()
   })
 

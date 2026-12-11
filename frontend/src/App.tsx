@@ -186,7 +186,7 @@ function App({ transport }: AppProps) {
       if (target?.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="group"], [role="tab"]')) return
       if (event.key === ' ') {
         event.preventDefault()
-        busyAction('预览播放将在媒体 transport 接入后运行。')
+		busyAction(transport === undefined ? '浏览器预览仅支持界面演示；请在桌面应用中逐帧检查实际媒体。' : '播放功能尚未实现；可以逐帧预览并导出实际视频。')
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
         seek(currentUs - (event.shiftKey ? 250_000 : 33_333))
@@ -674,7 +674,7 @@ function App({ transport }: AppProps) {
       <div className="notice-bar" role="status">
         <span className={`notice-icon ${notice.tone}`} aria-hidden="true">{notice.tone === 'error' ? '!' : notice.tone === 'success' ? '✓' : 'i'}</span>
         <span>{notice.text}</span>
-        <span className="fixture-tag">{transport === undefined ? 'FIXTURE / MOCK' : loadState === 'ready' ? 'TRANSPORT / PROJECTION' : loadState === 'loading' ? 'TRANSPORT / LOADING' : 'TRANSPORT / ERROR'}</span>
+		<span className="fixture-tag">{transport === undefined ? 'FIXTURE / PREVIEW ONLY' : loadState === 'ready' ? 'TRANSPORT / PROJECTION' : loadState === 'loading' ? 'TRANSPORT / LOADING' : 'TRANSPORT / ERROR'}</span>
       </div>
 
       <main className="workspace">
@@ -723,7 +723,7 @@ function App({ transport }: AppProps) {
               {previewFrame ? <img src={previewFrame} alt={`项目 revision ${projection.revision.toString()} 的预览帧`} /> : <><div className="preview-grid" /><div className="preview-person"><div className="person-head" /><div className="person-body" /></div><div className="preview-copy"><span className="preview-kicker">CHAPTER 01</span><strong>{selectedOverlayTitle}</strong><span className="preview-caption">把复杂内容讲得更简单</span></div><div className="preview-fallback">{transport === undefined ? 'FIXTURE FRAME' : previewFrameError || '正在加载预览帧…'}</div></>}
             </div>
             <div className="preview-controls">
-              <button className="round-control" aria-label="上一帧" onClick={() => seek(currentUs - 33_333)}>‹</button><button className="play-button" aria-label="播放预览" onClick={() => busyAction('预览播放将在媒体 transport 接入后运行。')}>▶</button><button className="round-control" aria-label="下一帧" onClick={() => seek(currentUs + 33_333)}>›</button>
+			  <button className="round-control" aria-label="上一帧" onClick={() => seek(currentUs - 33_333)}>‹</button><button className="play-button" aria-label="播放预览" onClick={() => busyAction(transport === undefined ? '浏览器预览仅支持界面演示；请在桌面应用中逐帧检查实际媒体。' : '播放功能尚未实现；可以逐帧预览并导出实际视频。')}>▶</button><button className="round-control" aria-label="下一帧" onClick={() => seek(currentUs + 33_333)}>›</button>
               <span className="preview-time">{formatTime(currentUs)} <i>/</i> {formatTime(durationUs)}</span>
               <select aria-label="预览质量" value={quality} onChange={(event) => setQuality(event.target.value)}><option>流畅 · 720p</option><option>清晰 · 1080p</option><option>草稿 · 360p</option></select>
               <button className="fullscreen-button" aria-label="全屏预览" onClick={() => busyAction('全屏预览需要宿主窗口支持。')}>⛶</button>
