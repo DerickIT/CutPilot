@@ -45,9 +45,53 @@ export interface Error {
     "hint"?: string;
 }
 
+export interface ExportProjectRequest {
+    "project_id": string;
+    "source_revision": string;
+}
+
+export interface ExportProjectResponse {
+    "job": JobSnapshot;
+    "output_path": string;
+}
+
 export interface GetJobRequest {
     "project_id": string;
     "id": string;
+}
+
+export interface HistoryActionData {
+    "revision": string;
+}
+
+export interface HistoryActionEnvelope {
+    "ok": boolean;
+    "data"?: HistoryActionData | null;
+    "error"?: wireError | null;
+}
+
+export interface HistoryData {
+    "undo": HistoryEntryData[] | null;
+    "redo": HistoryEntryData[] | null;
+}
+
+export interface HistoryEntryData {
+    "id": string;
+}
+
+export interface HistoryEnvelope {
+    "ok": boolean;
+    "data"?: HistoryData | null;
+    "error"?: wireError | null;
+}
+
+export interface HistoryProjectRequest {
+    "project_id": string;
+}
+
+export interface HistoryRequest {
+    "project_id": string;
+    "direction": string;
 }
 
 export interface JobFailure {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import CleanupReview, { type CleanupDecision } from './CleanupReview'
 import { editorReducer, type EditorAction, type EditorState } from './model'
 import { createFixtureProjection, loadProjectProjection, type CitationItem, type KnowledgeItem, type ProjectProjection, type VisualProposal } from './project'
-import { createTransport, type Transport } from './transport'
+import { createTransport, type Transport, type WireTurn } from './transport'
 import './styles.css'
 
 type Step = 'import' | 'transcript' | 'scenes' | 'preview' | 'export'
@@ -45,18 +45,32 @@ function App({ transport }: AppProps) {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('assistant')
   const [timelineState, setTimelineState] = useState<EditorState>(fixtureProjection.editorState)
   const [selectedWordId, setSelectedWordId] = useState('w_00001')
-  const [selectedOverlayId, setSelectedOverlayId] = useState('o1')
+  const [selectedOverlayId, setSelectedOverlayId] = useState('')
+  const [wordDraft, setWordDraft] = useState('')
+  const [isSavingWord, setIsSavingWord] = useState(false)
+  const [isCuttingWord, setIsCuttingWord] = useState(false)
+  const [sourceRangeStart, setSourceRangeStart] = useState('')
+  const [sourceRangeEnd, setSourceRangeEnd] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState(fixtureProjection.templates[0]?.id ?? '')
   const [templateFilter, setTemplateFilter] = useState('全部')
   const [quality, setQuality] = useState('流畅 · 720p')
   const [showImport, setShowImport] = useState(true)
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const [exportOutputPath, setExportOutputPath] = useState('')
+  const [exportStatus, setExportStatus] = useState<'idle' | 'running' | 'completed' | 'failed' | 'cancelled'>('idle')
+  const [exportRetryAvailable, setExportRetryAvailable] = useState(false)
+  const [previewFrame, setPreviewFrame] = useState<string | null>(null)
+  const [previewFrameError, setPreviewFrameError] = useState('')
   const [isBusy, setIsBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>({ tone: 'info', text: '本地 fixture 已加载，Wails transport 尚未连接。' })
-  const [history, setHistory] = useState<string[]>([])
-  const [future, setFuture] = useState<string[]>([])
+	const [history, setHistory] = useState<string[]>([])
+	const [future, setFuture] = useState<string[]>([])
+	const [historyBusy, setHistoryBusy] = useState(false)
   const exportTimers = useRef<number[]>([])
+  const exportJobId = useRef<string | null>(null)
+  const exportPollGeneration = useRef(0)
+  const previewRequest = useRef(0)
   const busyTimer = useRef<number | null>(null)
   const importTriggerRef = useRef<HTMLButtonElement>(null)
 
@@ -70,9 +84,18 @@ function App({ transport }: AppProps) {
         setProjection(nextProjection)
         setTimelineState(nextProjection.editorState)
         setSelectedWordId(nextProjection.words[0]?.id ?? '')
+        setWordDraft(nextProjection.words[0]?.text ?? '')
         setSelectedOverlayId(nextProjection.items.find((item) => item.lane === 'overlay')?.id ?? '')
         setSelectedTemplate(nextProjection.templates[0]?.id ?? '')
         setLoadState('ready')
+        if (activeTransport.history) {
+          void activeTransport.history({ projectId: nextProjection.projectId }).then((response) => {
+            if (response.ok && response.data) {
+              setHistory(response.data.undo.map((entry) => entry.id))
+              setFuture(response.data.redo.map((entry) => entry.id))
+            }
+          })
+        }
         setNotice({ tone: 'success', text: '项目 projection 已从 transport 加载。' })
       })
       .catch((error: unknown) => {
@@ -84,6 +107,31 @@ function App({ transport }: AppProps) {
   }, [activeTransport, transport])
 
   const currentUs = Number(timelineState.currentTimeUs)
+  useEffect(() => {
+    if (transport === undefined || loadState !== 'ready' || typeof activeTransport.inspectPreviewFrame !== 'function') {
+      setPreviewFrame(null)
+      setPreviewFrameError(transport === undefined || loadState === 'fixture' ? '' : '当前 transport 未提供预览帧能力。')
+      return undefined
+    }
+    const requestId = ++previewRequest.current
+    const timer = window.setTimeout(() => {
+      void activeTransport.inspectPreviewFrame({ projectId: projection.projectId, revision: projection.revision, timeUs: BigInt(currentUs) }).then((response) => {
+        if (requestId !== previewRequest.current) return
+        if (response.ok && response.data) {
+          setPreviewFrame(`data:${response.data.mimeType};base64,${response.data.image}`)
+          setPreviewFrameError('')
+        } else {
+          setPreviewFrame(null)
+          setPreviewFrameError(response.error?.message ?? '当前 revision 暂无可用预览帧。')
+        }
+      }).catch((error: unknown) => {
+        if (requestId !== previewRequest.current) return
+        setPreviewFrame(null)
+        setPreviewFrameError(error instanceof Error ? error.message : '预览帧加载失败。')
+      })
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [activeTransport, currentUs, projection.projectId, projection.revision, transport])
   const durationUs = Number(projection.durationUs)
   const cleanupResolved = timelineState.proposals.length > 0 && timelineState.proposals.every((proposal) => proposal.status !== 'pending')
   const suggestedTextByProposal: Readonly<Record<string, string>> = {
@@ -108,9 +156,26 @@ function App({ transport }: AppProps) {
     return true
   }
 
+  const dispatchProjectTimeline = async (action: EditorAction, historyLabel?: string) => {
+    if (transport === undefined) { dispatchTimeline(action, historyLabel); return }
+    const itemId = action.type === 'drag' || action.type === 'resize' ? action.id : ''
+    const item = timelineState.items.find((candidate) => candidate.id === itemId)
+    if (!item || item.lane === 'main') { setNotice({ tone: 'info', text: '主画面片段的剪切需要通过有效的 ripple delete 操作提交。' }); return }
+    if (item.wordAnchorId) {
+      setNotice({ tone: 'info', text: '锚定叠加层会随转写和 ripple 删除自动移动，当前不能独立拖动。' })
+      return
+    }
+    const next = editorReducer(timelineState, action)
+    const updated = next.items.find((candidate) => candidate.id === item.id)
+    if (!updated || (updated.startUs === item.startUs && updated.endUs === item.endUs)) return
+    const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:overlay.update:${item.id}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'overlay.update', overlay: { id: item.id, template_id: item.sourceId ?? item.id, lane: item.lane, start_us: updated.startUs.toString(), duration_us: (updated.endUs - updated.startUs).toString(), ...(updated.wordAnchorId ? { anchor: { word_id: updated.wordAnchorId, offset_us: '0' } } : {}) } }] } })
+    if (!response.ok) { setNotice({ tone: 'error', text: response.error?.message ?? '时间线修改提交失败。' }); return }
+    try { const refreshed = await loadProjectProjection(activeTransport); setProjection(refreshed); setTimelineState(refreshed.editorState); setNotice({ tone: 'success', text: `${historyLabel ?? '时间线修改'}已保存。` }) } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '项目刷新失败。' }) }
+  }
+
   const moveTimelineItem = (id: string, deltaUs: bigint) => {
     const label = timelineState.items.find((item) => item.id === id)?.label ?? '场景片段'
-    dispatchTimeline({ type: 'drag', id, deltaUs }, `${label}移动`)
+    void dispatchProjectTimeline({ type: 'drag', id, deltaUs }, `${label}移动`)
     setSelectedOverlayId(id)
   }
   useEffect(() => {
@@ -148,26 +213,179 @@ function App({ transport }: AppProps) {
   const seek = (us: number) => {
     const clampedUs = Math.max(0, Math.min(durationUs, Math.round(us)))
     const matchingWord = timelineState.words.find((word) => word.startUs <= BigInt(clampedUs) && BigInt(clampedUs) < word.endUs)
-    if (matchingWord) setSelectedWordId(matchingWord.id)
+    if (matchingWord) {
+      setSelectedWordId(matchingWord.id)
+      setWordDraft(matchingWord.text)
+    }
     dispatchTimeline({ type: 'seek', timeUs: BigInt(clampedUs) })
   }
 
-  const undo = () => {
-    const label = history[history.length - 1] ?? '最近编辑'
-    if (timelineState.past.length === 0) return
-    dispatchTimeline({ type: 'undo' })
-    setHistory((items) => items.slice(0, -1))
-    setFuture((items) => [label, ...items])
-    setNotice({ tone: 'info', text: `已撤销：${label}` })
+  const selectWord = (id: string, start: number) => {
+    const word = timelineState.words.find((candidate) => candidate.id === id)
+    setSelectedWordId(id)
+    setWordDraft(word?.text ?? '')
+    seek(start)
   }
 
-  const redo = () => {
-    const label = future[0] ?? '编辑'
-    if (timelineState.future.length === 0) return
-    dispatchTimeline({ type: 'redo' })
-    setFuture((items) => items.slice(1))
-    setHistory((items) => [...items, label])
-    setNotice({ tone: 'info', text: `已重做：${label}` })
+  const saveWord = async () => {
+    const word = timelineState.words.find((candidate) => candidate.id === selectedWordId)
+    const text = wordDraft.trim()
+    if (!word || text.length === 0 || word.text === text || isSavingWord) return
+    if (transport === undefined) {
+      if (dispatchTimeline({ type: 'editWord', id: word.id, text }, `修改转写：${word.text} → ${text}`)) {
+        setWordDraft(text)
+        setNotice({ tone: 'success', text: '已修改本地 fixture 转写。' })
+      }
+      return
+    }
+    setIsSavingWord(true)
+    try {
+      const turn: WireTurn = {
+        id: `${projection.projectId}:transcript.edit_word:${word.id}:${projection.revision + 1n}`,
+        project_id: projection.projectId,
+        base_revision: projection.revision.toString(),
+        actor: 'user',
+        ops: [{ kind: 'transcript.edit_word', word_id: word.id, text }],
+      }
+      const response = await activeTransport.dispatchTurn({ turn })
+      if (!response.ok) {
+        setNotice({ tone: 'error', text: response.error?.message ?? '转写修改提交失败。' })
+        return
+      }
+      const refreshed = await loadProjectProjection(activeTransport)
+      setProjection(refreshed)
+      setTimelineState(refreshed.editorState)
+      setWordDraft(refreshed.words.find((candidate) => candidate.id === word.id)?.text ?? text)
+      setNotice({ tone: 'success', text: '转写修改已保存。' })
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '转写刷新失败。' })
+    } finally {
+      setIsSavingWord(false)
+    }
+  }
+  const rippleDeleteSelectedWord = async () => {
+    const word = timelineState.words.find((candidate) => candidate.id === selectedWordId)
+    const sourceRange = word ? projection.sourceRanges.get(word.id) : undefined
+    if (!transport || !word || !sourceRange || isCuttingWord) return
+    setIsCuttingWord(true)
+    try {
+      const response = await activeTransport.dispatchTurn({
+        turn: {
+          id: `${projection.projectId}:clip.ripple_delete_range:${word.id}:${projection.revision + 1n}`,
+          project_id: projection.projectId,
+          base_revision: projection.revision.toString(),
+          actor: 'user',
+			ops: [{ kind: 'clip.ripple_delete_range', source: { start_us: sourceRange.startUs.toString(), end_us: sourceRange.endUs.toString() } }],
+        },
+      })
+      if (!response.ok) {
+        setNotice({ tone: 'error', text: response.error?.message ?? '删除并拼接失败。' })
+        return
+      }
+      const refreshed = await loadProjectProjection(activeTransport)
+      setProjection(refreshed)
+      setTimelineState(refreshed.editorState)
+      const nextWord = refreshed.words[0]
+      setSelectedWordId(nextWord?.id ?? '')
+      setWordDraft(nextWord?.text ?? '')
+      setNotice({ tone: 'success', text: `已删除所选词对应的源区间并 ripple 拼接，revision ${refreshed.revision}。` })
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '删除并拼接失败。' })
+    } finally {
+      setIsCuttingWord(false)
+    }
+  }
+  const rippleDeleteSourceRange = async () => {
+    if (!transport || isCuttingWord) return
+    const startText = sourceRangeStart.trim()
+    const endText = sourceRangeEnd.trim()
+    if (!/^[0-9]+$/.test(startText) || !/^[0-9]+$/.test(endText)) {
+      setNotice({ tone: 'error', text: '源时间必须填写非负十进制微秒。' })
+      return
+    }
+    const startUs = BigInt(startText)
+    const endUs = BigInt(endText)
+    if (endUs <= startUs) {
+      setNotice({ tone: 'error', text: '源时间结束必须大于起始时间。' })
+      return
+    }
+    setIsCuttingWord(true)
+    try {
+      const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:clip.ripple_delete_range:${startUs}:${endUs}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'clip.ripple_delete_range', source: { start_us: startUs.toString(), end_us: endUs.toString() } }] } })
+      if (!response.ok) throw new Error(response.error?.message ?? '删除并拼接失败。')
+      const refreshed = await refreshProject()
+      setSelectedWordId(refreshed.words[0]?.id ?? '')
+      setWordDraft(refreshed.words[0]?.text ?? '')
+      setSourceRangeStart('')
+      setSourceRangeEnd('')
+      setNotice({ tone: 'success', text: `已删除源时间 ${startUs}–${endUs} 并 ripple 拼接，revision ${refreshed.revision}。` })
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '删除并拼接失败。' })
+    } finally {
+      setIsCuttingWord(false)
+    }
+  }
+
+
+  const refreshProject = async () => {
+    const refreshed = await loadProjectProjection(activeTransport)
+    setProjection(refreshed)
+    setTimelineState(refreshed.editorState)
+    return refreshed
+  }
+
+  const loadHistory = async () => {
+    if (transport === undefined || !activeTransport.history) return
+    const response = await activeTransport.history({ projectId: projection.projectId })
+    if (!response.ok || !response.data) throw new Error(response.error?.message ?? '历史读取失败。')
+    setHistory(response.data.undo.map((entry) => entry.id))
+    setFuture(response.data.redo.map((entry) => entry.id))
+  }
+
+  const undo = async () => {
+    if (historyBusy || history.length === 0) return
+    if (transport === undefined) {
+      const label = history[history.length - 1] ?? '最近编辑'
+      if (timelineState.past.length === 0) return
+      dispatchTimeline({ type: 'undo' })
+      setHistory((items) => items.slice(0, -1))
+      setFuture((items) => [label, ...items])
+      setNotice({ tone: 'info', text: `已撤销：${label}` })
+      return
+    }
+    setHistoryBusy(true)
+    try {
+      if (!activeTransport.applyHistory) throw new Error('当前 transport 未提供撤销能力。')
+      const response = await activeTransport.applyHistory({ projectId: projection.projectId, direction: 'undo' })
+      if (!response.ok) throw new Error(response.error?.message ?? '撤销失败。')
+      await refreshProject()
+      await loadHistory()
+      setNotice({ tone: 'success', text: '已提交撤销 Turn。' })
+    } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '撤销失败。' }) }
+    finally { setHistoryBusy(false) }
+  }
+
+  const redo = async () => {
+    if (historyBusy || future.length === 0) return
+    if (transport === undefined) {
+      const label = future[0] ?? '编辑'
+      if (timelineState.future.length === 0) return
+      dispatchTimeline({ type: 'redo' })
+      setFuture((items) => items.slice(1))
+      setHistory((items) => [...items, label])
+      setNotice({ tone: 'info', text: `已重做：${label}` })
+      return
+    }
+    setHistoryBusy(true)
+    try {
+      if (!activeTransport.applyHistory) throw new Error('当前 transport 未提供重做能力。')
+      const response = await activeTransport.applyHistory({ projectId: projection.projectId, direction: 'redo' })
+      if (!response.ok) throw new Error(response.error?.message ?? '重做失败。')
+      await refreshProject()
+      await loadHistory()
+      setNotice({ tone: 'success', text: '已提交重做 Turn。' })
+    } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '重做失败。' }) }
+    finally { setHistoryBusy(false) }
   }
 
   const clearExportTimers = () => {
@@ -177,6 +395,7 @@ function App({ transport }: AppProps) {
 
   const simulateExport = () => {
     clearExportTimers()
+    setExportStatus('running')
     setIsExporting(true)
     setExportProgress(12)
     setNotice({ tone: 'info', text: '导出任务已排队。当前为本地预览流程，未调用渲染 worker。' })
@@ -186,17 +405,157 @@ function App({ transport }: AppProps) {
       window.setTimeout(() => {
         setExportProgress(100)
         setIsExporting(false)
+        setExportStatus('completed')
         setNotice({ tone: 'success', text: '预览导出完成。文件写入需要接入未来的 Go job transport。' })
         exportTimers.current = []
       }, 1100),
     ]
   }
 
-  const cancelExport = () => {
+  const exportProject = async () => {
+    if (isExporting) return
+    setStep('export')
+    if (transport === undefined || !activeTransport.exportProject || !activeTransport.getJob) {
+      simulateExport()
+      return
+    }
     clearExportTimers()
-    setIsExporting(false)
+    const generation = ++exportPollGeneration.current
+    exportJobId.current = null
+    setExportStatus('running')
+    setExportRetryAvailable(false)
+    setIsExporting(true)
+    setExportOutputPath('')
     setExportProgress(0)
-    setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
+    try {
+      const response = await activeTransport.exportProject({ projectId: projection.projectId, sourceRevision: projection.revision })
+      if (!response.ok || !response.data) {
+        setExportStatus('failed')
+        setExportRetryAvailable(false)
+        setNotice({ tone: 'error', text: response.error?.message ?? '导出任务创建失败。' })
+        return
+      }
+      const { job, outputPath } = response.data
+      if (generation !== exportPollGeneration.current) return
+      exportJobId.current = job.id
+      setExportOutputPath(outputPath)
+      setExportProgress(job.progress)
+      setNotice({ tone: 'info', text: '导出任务已排队。' })
+      let snapshot = job
+      while (snapshot.status !== 'completed' && snapshot.status !== 'failed' && snapshot.status !== 'cancelled') {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 250))
+        if (generation !== exportPollGeneration.current) return
+        const next = await activeTransport.getJob({ projectId: projection.projectId, id: job.id })
+        if (!next.ok || !next.data) throw new Error(next.error?.message ?? '导出任务状态读取失败。')
+        snapshot = next.data
+        setExportProgress(snapshot.progress)
+      }
+      if (snapshot.status === 'completed') {
+        setExportStatus('completed')
+        setExportRetryAvailable(false)
+        setNotice({ tone: 'success', text: `导出完成：${outputPath}` })
+        exportJobId.current = null
+      } else if (snapshot.status === 'cancelled') {
+        setExportStatus('cancelled')
+        setExportRetryAvailable(true)
+        setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
+        exportJobId.current = null
+      } else {
+        setExportStatus('failed')
+        setExportRetryAvailable(Boolean(snapshot.failure?.retryable))
+        setNotice({ tone: 'error', text: snapshot.failure?.message ?? '导出任务失败。' })
+      }
+    } catch (error: unknown) {
+      setExportStatus('failed')
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '导出任务失败。' })
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const retryExport = async () => {
+    if (transport === undefined || !activeTransport.retryJob || !exportRetryAvailable || !exportJobId.current || isExporting) return
+    const jobId = exportJobId.current
+    const generation = ++exportPollGeneration.current
+    setExportStatus('running')
+    setExportRetryAvailable(false)
+    setIsExporting(true)
+    setExportProgress(0)
+    try {
+      const response = await activeTransport.retryJob({ projectId: projection.projectId, id: jobId, baseRevision: projection.revision })
+      if (!response.ok || !response.data) {
+        setExportStatus('failed')
+        setExportRetryAvailable(true)
+        setNotice({ tone: 'error', text: response.error?.message ?? '导出重试失败。' })
+        return
+      }
+      setNotice({ tone: 'info', text: '导出任务已重新排队。' })
+      let snapshot = response.data
+      while (snapshot.status !== 'completed' && snapshot.status !== 'failed' && snapshot.status !== 'cancelled') {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 250))
+        if (generation !== exportPollGeneration.current) return
+        const next = await activeTransport.getJob?.({ projectId: projection.projectId, id: jobId })
+        if (!next?.ok || !next.data) throw new Error(next?.error?.message ?? '导出任务状态读取失败。')
+        snapshot = next.data
+        setExportProgress(snapshot.progress)
+      }
+      if (snapshot.status === 'completed') {
+        setExportStatus('completed')
+        setExportRetryAvailable(false)
+        setNotice({ tone: 'success', text: `导出完成：${exportOutputPath}` })
+        exportJobId.current = null
+      } else if (snapshot.status === 'cancelled') {
+        setExportStatus('cancelled')
+        setExportRetryAvailable(true)
+        setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
+        exportJobId.current = null
+      } else {
+        setExportStatus('failed')
+        setExportRetryAvailable(Boolean(snapshot.failure?.retryable))
+        setNotice({ tone: 'error', text: snapshot.failure?.message ?? '导出任务失败。' })
+      }
+    } catch (error: unknown) {
+      setExportStatus('failed')
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '导出重试失败。' })
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const cancelExport = async () => {
+    clearExportTimers()
+    const jobId = exportJobId.current
+    if (!jobId || transport === undefined || !activeTransport.cancelJob) {
+      exportPollGeneration.current += 1
+      exportJobId.current = null
+      setIsExporting(false)
+      setExportProgress(0)
+      setExportStatus('cancelled')
+      setExportRetryAvailable(false)
+      setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
+      return
+    }
+    setNotice({ tone: 'info', text: '正在取消导出任务…' })
+    try {
+      const response = await activeTransport.cancelJob({ projectId: projection.projectId, id: jobId })
+      if (!response.ok || !response.data) {
+        setNotice({ tone: 'error', text: response.error?.message ?? '取消导出失败，任务仍在运行。' })
+        return
+      }
+      setExportProgress(response.data.progress)
+      if (response.data.status === 'cancelled') {
+        exportPollGeneration.current += 1
+        setExportStatus('cancelled')
+        setExportRetryAvailable(true)
+        setIsExporting(false)
+        setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
+        exportJobId.current = response.data.id
+      } else {
+        setNotice({ tone: 'info', text: `任务当前状态为 ${response.data.status}，继续等待结束。` })
+      }
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '取消导出失败，任务仍在运行。' })
+    }
   }
 
   const addTemplate = async () => {
@@ -263,6 +622,7 @@ function App({ transport }: AppProps) {
   }
 
   const resolveCleanup = (proposalIds: readonly string[], decision: CleanupDecision) => {
+    if (transport !== undefined) { setNotice({ tone: 'info', text: '当前项目没有可提交的清理操作；请先编辑转写或调整有效的时间线片段。' }); return }
     const label = decision === 'accept' ? '确认清理建议' : decision === 'reject' ? '拒绝清理建议' : '恢复清理建议'
     const changed = dispatchTimeline({ type: 'resolveCleanupProposals', proposalIds, decision }, `${label}${proposalIds.length === 1 ? `：${proposalIds[0]}` : `（${proposalIds.length} 项）`}`)
     if (!changed) return
@@ -329,11 +689,23 @@ function App({ transport }: AppProps) {
             <TranscriptPanel
               words={timelineState.words}
               selectedWordId={selectedWordId}
-              onSelect={(id, start) => { setSelectedWordId(id); seek(start); }}
+              onSelect={selectWord}
+              wordDraft={wordDraft}
+              onWordDraftChange={setWordDraft}
+              onSaveWord={saveWord}
+              isSavingWord={isSavingWord}
               cleanupResolved={cleanupResolved}
               pendingCleanupCount={pendingProposalCount}
               onResolve={() => resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')}
               onRestore={() => resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status !== 'pending').map((proposal) => proposal.id), 'restore')}
+              onRippleDelete={transport === undefined ? undefined : rippleDeleteSelectedWord}
+              onSourceRangeDelete={transport === undefined ? undefined : rippleDeleteSourceRange}
+              sourceRangeStart={sourceRangeStart}
+              sourceRangeEnd={sourceRangeEnd}
+              onSourceRangeStartChange={setSourceRangeStart}
+              onSourceRangeEndChange={setSourceRangeEnd}
+              isCuttingWord={isCuttingWord}
+              showFixtureCleanup={transport === undefined}
             />
           ) : <ScenesPanel timelineItems={timelineState.items} onSelectOverlay={(id, start) => { setSelectedOverlayId(id); seek(start) }} />}
           <div className="left-footer"><span className="audio-icon">◉</span><div><strong>{projection.assetName}</strong><small>{formatTime(durationUs)} · {projection.aspectRatio}</small></div><button className="more-button" aria-label="媒体更多操作">•••</button></div>
@@ -346,10 +718,7 @@ function App({ transport }: AppProps) {
           </div>
           <div className="preview-card">
             <div className="preview-canvas" role="img" aria-label={`预览画面，当前时间 ${formatTime(currentUs)}`}>
-              <div className="preview-grid" />
-              <div className="preview-person"><div className="person-head" /><div className="person-body" /></div>
-              <div className="preview-copy"><span className="preview-kicker">CHAPTER 01</span><strong>{selectedOverlayTitle}</strong><span className="preview-caption">把复杂内容讲得更简单</span></div>
-              <div className="preview-fallback">FIXTURE FRAME</div>
+              {previewFrame ? <img src={previewFrame} alt={`项目 revision ${projection.revision.toString()} 的预览帧`} /> : <><div className="preview-grid" /><div className="preview-person"><div className="person-head" /><div className="person-body" /></div><div className="preview-copy"><span className="preview-kicker">CHAPTER 01</span><strong>{selectedOverlayTitle}</strong><span className="preview-caption">把复杂内容讲得更简单</span></div><div className="preview-fallback">{transport === undefined ? 'FIXTURE FRAME' : previewFrameError || '正在加载预览帧…'}</div></>}
             </div>
             <div className="preview-controls">
               <button className="round-control" aria-label="上一帧" onClick={() => seek(currentUs - 33_333)}>‹</button><button className="play-button" aria-label="播放预览" onClick={() => busyAction('预览播放将在媒体 transport 接入后运行。')}>▶</button><button className="round-control" aria-label="下一帧" onClick={() => seek(currentUs + 33_333)}>›</button>
@@ -376,18 +745,35 @@ function App({ transport }: AppProps) {
         </aside>
       </main>
 
-      <Timeline timelineState={timelineState} currentUs={currentUs} selectedWordId={selectedWordId} selectedOverlayId={selectedOverlayId} onSeek={seek} onEdit={dispatchTimeline} onMoveItem={moveTimelineItem} onSelectOverlay={(id) => { setSelectedOverlayId(id); setStep('scenes') }} />
+      <Timeline timelineState={timelineState} currentUs={currentUs} selectedWordId={selectedWordId} selectedOverlayId={selectedOverlayId} onSeek={seek} onEdit={dispatchProjectTimeline} onMoveItem={moveTimelineItem} onSelectOverlay={(id) => { setSelectedOverlayId(id); setStep('scenes') }} />
 
-      <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={undo}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={redo}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button ref={importTriggerRef} className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => { setStep('export'); simulateExport() }} disabled={isExporting}>{isExporting ? <><span>导出中 {exportProgress}%</span><span className="sr-only" role="progressbar" aria-label="导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportProgress}>{exportProgress}%</span></> : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={cancelExport}>取消</button>}</div></footer>
+      <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={undo}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={redo}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button ref={importTriggerRef} className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => void (exportRetryAvailable && transport !== undefined ? retryExport() : exportProject())} disabled={isExporting}>{isExporting ? <><span>导出中 {exportProgress}%</span><span className="sr-only" role="progressbar" aria-label="导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportProgress}>{exportProgress}%</span></> : exportRetryAvailable && transport !== undefined ? '重试导出 ↻' : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={() => void cancelExport()}>取消</button>}{exportOutputPath && !isExporting && <span className="export-output" role="status">输出：{exportOutputPath}</span>}</div></footer>
 
-      {showImport && <ImportDialog triggerRef={importTriggerRef} onClose={() => { setShowImport(false); setStep('transcript') }} onCancel={() => { setShowImport(false); setNotice({ tone: 'info', text: '已退出导入向导，当前项目仍可继续编辑。' }) }} />}
+      {showImport && <ImportDialog
+        triggerRef={importTriggerRef}
+        transport={transport}
+        projectId={projection.projectId}
+        onImported={async () => {
+          const refreshed = await loadProjectProjection(activeTransport)
+          setProjection(refreshed)
+          setTimelineState(refreshed.editorState)
+          setSelectedWordId(refreshed.words[0]?.id ?? '')
+          setWordDraft(refreshed.words[0]?.text ?? '')
+          setSelectedOverlayId(refreshed.items.find((item) => item.lane === 'overlay')?.id ?? '')
+          setSelectedTemplate(refreshed.templates[0]?.id ?? '')
+          setLoadState('ready')
+          setNotice({ tone: 'success', text: '项目已导入，projection 已刷新。' })
+        }}
+        onClose={() => { setShowImport(false); setStep('transcript') }}
+        onCancel={() => { setShowImport(false); setNotice({ tone: 'info', text: '已退出导入向导，当前项目仍可继续编辑。' }) }}
+      />}
       {isBusy && <div className="busy-indicator" role="status"><span className="spinner" />正在准备本地预览…</div>}
     </div>
   )
 }
 
-function TranscriptPanel({ words, selectedWordId, onSelect, cleanupResolved, pendingCleanupCount, onResolve, onRestore }: { words: readonly { id: string; text: string; startUs: bigint; endUs: bigint }[]; selectedWordId: string; onSelect: (id: string, start: number) => void; cleanupResolved: boolean; pendingCleanupCount: number; onResolve: () => void; onRestore: () => void }) {
-  return <div className="transcript-panel"><div className="transcript-meta"><span>普通话 · 识别完成</span><button className="tiny-button" aria-label="搜索转写">⌕</button></div><div className="transcript-scroll">{words.map((word, index) => <button key={word.id} className={`word ${selectedWordId === word.id ? 'is-current' : ''}`} onClick={() => onSelect(word.id, Number(word.startUs))} aria-label={`选择转写词 ${word.text}`}>{word.text}{index % 16 === 15 && <span className="line-break" />}</button>)}</div>{!cleanupResolved ? <div className="cleanup-card"><div className="cleanup-title"><span className="sparkle">✦</span><strong>清理建议</strong><span className="count-badge">{pendingCleanupCount}</span></div><p>发现 {pendingCleanupCount} 处可能的停顿或语气词。原文不会被删除。</p><div className="diff-row"><span className="diff-label">原文</span><span>大家好，欢迎回到今天的课程</span></div><div className="diff-row suggested"><span className="diff-label">建议</span><span>大家好，欢迎回到今天的课程</span><em>保留停顿</em></div><div className="cleanup-actions"><button className="primary-button small" onClick={onResolve}>确认 {pendingCleanupCount} 项</button><button className="text-button" onClick={onRestore}>稍后处理</button></div></div> : <div className="resolved-card"><span>✓</span><div><strong>建议已处理</strong><small>可从撤销或版本记录恢复</small></div><button className="text-button" onClick={onRestore}>恢复</button></div>}</div>
+function TranscriptPanel({ words, selectedWordId, onSelect, wordDraft, onWordDraftChange, onSaveWord, isSavingWord, cleanupResolved, pendingCleanupCount, onResolve, onRestore, onRippleDelete, onSourceRangeDelete, sourceRangeStart, sourceRangeEnd, onSourceRangeStartChange, onSourceRangeEndChange, isCuttingWord, showFixtureCleanup }: { words: readonly { id: string; text: string; startUs: bigint; endUs: bigint }[]; selectedWordId: string; onSelect: (id: string, start: number) => void; wordDraft: string; onWordDraftChange: (value: string) => void; onSaveWord: () => void; isSavingWord: boolean; cleanupResolved: boolean; pendingCleanupCount: number; onResolve: () => void; onRestore: () => void; onRippleDelete?: () => void; onSourceRangeDelete?: () => void; sourceRangeStart?: string; sourceRangeEnd?: string; onSourceRangeStartChange?: (value: string) => void; onSourceRangeEndChange?: (value: string) => void; isCuttingWord?: boolean; showFixtureCleanup: boolean }) {
+  return <div className="transcript-panel"><div className="transcript-meta"><span>普通话 · 识别完成</span><button className="tiny-button" aria-label="搜索转写">⌕</button></div><div className="transcript-scroll">{words.map((word, index) => <button key={word.id} className={`word ${selectedWordId === word.id ? 'is-current' : ''}`} onClick={() => onSelect(word.id, Number(word.startUs))} aria-label={`选择转写词 ${word.text}`}>{word.text}{index % 16 === 15 && <span className="line-break" />}</button>)}</div><div className="word-editor"><label htmlFor="transcript-word-editor">编辑选中词</label><div className="word-editor-row"><input id="transcript-word-editor" aria-label="编辑选中词" value={wordDraft} onChange={(event) => onWordDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void onSaveWord() } }} /><button className="primary-button small" onClick={() => void onSaveWord()} disabled={isSavingWord || wordDraft.trim().length === 0}>{isSavingWord ? '保存中…' : '保存文字'}</button></div>{onRippleDelete && <button className="secondary-button small" onClick={() => void onRippleDelete()} disabled={isCuttingWord || !selectedWordId}>{isCuttingWord ? '删除并拼接中…' : '删除所选词并 ripple 拼接'}</button>}{onSourceRangeDelete && <div className="source-range-editor"><label htmlFor="source-range-start">按源时间删除并 ripple</label><div className="source-range-row"><input id="source-range-start" aria-label="源区间开始微秒" inputMode="numeric" value={sourceRangeStart ?? ''} onChange={(event) => onSourceRangeStartChange?.(event.target.value)} placeholder="开始微秒" /><input aria-label="源区间结束微秒" inputMode="numeric" value={sourceRangeEnd ?? ''} onChange={(event) => onSourceRangeEndChange?.(event.target.value)} placeholder="结束微秒" /><button className="secondary-button small" onClick={() => void onSourceRangeDelete()} disabled={isCuttingWord}>{isCuttingWord ? '处理中…' : '删除区间'}</button></div></div>}</div>{showFixtureCleanup ? !cleanupResolved ? <div className="cleanup-card"><div className="cleanup-title"><span className="sparkle">✦</span><strong>清理建议</strong><span className="count-badge">{pendingCleanupCount}</span></div><p>发现 {pendingCleanupCount} 处可能的停顿或语气词。原文不会被删除。</p><div className="diff-row"><span className="diff-label">原文</span><span>大家好，欢迎回到今天的课程</span></div><div className="diff-row suggested"><span className="diff-label">建议</span><span>大家好，欢迎回到今天的课程</span><em>保留停顿</em></div><div className="cleanup-actions"><button className="primary-button small" onClick={onResolve}>确认 {pendingCleanupCount} 项</button><button className="text-button" onClick={onRestore}>稍后处理</button></div></div> : <div className="resolved-card"><span>✓</span><div><strong>建议已处理</strong><small>可从撤销或版本记录恢复</small></div><button className="text-button" onClick={onRestore}>恢复</button></div> : <div className="inline-empty">当前项目没有可审核的自动清理建议。选择转写词后，可删除其源区间并 ripple 拼接。</div>}</div>
 }
 
 function ScenesPanel({ timelineItems, onSelectOverlay }: { timelineItems: readonly { id: string; lane: Lane; label: string; startUs: bigint; endUs: bigint }[]; onSelectOverlay: (id: string, start: number) => void }) {
@@ -467,30 +853,73 @@ function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId,
   return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线">−</button><span>100%</span><button aria-label="放大时间线">＋</button><button aria-label="时间线设置">⚙</button></div></div><div className="timeline-body"><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && <div className="timeline-clip main-clip" style={{ left: '0%', width: '100%' }}><span>talking-head.mp4</span><i /><i /><i /><i /></div>}{lane === 'overlay' && timelineState.items.filter((item) => item.lane === 'overlay').map((item) => <div key={item.id} className={`timeline-clip overlay-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}{lane === 'captions' && <>{timelineState.items.filter((item) => item.lane === 'captions').map((item) => <div key={item.id} className={`timeline-clip caption-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}<div className="caption-dots">••••••••••</div></>}{lane === 'sfx' && <div className="timeline-clip sfx-clip" style={{ left: '38%', width: '12%' }}><span>whoosh.wav</span></div>}{lane === 'bgm' && <div className="timeline-clip bgm-clip" style={{ left: '0%', width: '100%' }}><span>轻快课堂 · BGM</span></div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${selectedRangeLeft / 100})`, width: `calc((100% - 92px) * ${selectedRangeWidth / 100})` }} /></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">00:10 总时长</span></div></section>
 }
 
-function ImportDialog({ triggerRef, onClose, onCancel }: { triggerRef: RefObject<HTMLButtonElement | null>; onClose: () => void; onCancel: () => void }) {
+function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, onCancel }: { triggerRef: RefObject<HTMLButtonElement | null>; transport?: Transport; projectId: string; onImported: () => Promise<void>; onClose: () => void; onCancel: () => void }) {
   const [progress, setProgress] = useState(0)
   const [started, setStarted] = useState(false)
   const [failed, setFailed] = useState(false)
   const [cancelled, setCancelled] = useState(false)
+  const [videoPath, setVideoPath] = useState('')
+  const [transcriptPath, setTranscriptPath] = useState('')
+  const [isImporting, setIsImporting] = useState(false)
   const importTimers = useRef<number[]>([])
+  const importGeneration = useRef(0)
   const clearImportTimers = () => {
     importTimers.current.forEach((timer) => window.clearTimeout(timer))
     importTimers.current = []
   }
-  const closeDialog = () => { clearImportTimers(); onCancel(); window.setTimeout(() => triggerRef.current?.focus(), 0) }
+  const closeDialog = () => { importGeneration.current += 1; clearImportTimers(); onCancel(); window.setTimeout(() => triggerRef.current?.focus(), 0) }
   const cancelImport = () => {
+    importGeneration.current += 1
     clearImportTimers()
+    setIsImporting(false)
     setCancelled(true)
     setStarted(false)
     setProgress(0)
   }
-  const startImport = () => {
-    clearImportTimers()
-    setCancelled(false)
-    setFailed(false)
-    setStarted(true)
-    setProgress(35)
-    importTimers.current = [window.setTimeout(() => { setProgress(100); importTimers.current = [] }, 600)]
+  const selectVideo = async () => {
+    if (!transport) {
+      clearImportTimers(); setCancelled(false); setFailed(false); setStarted(true); setProgress(35)
+      importTimers.current = [window.setTimeout(() => { setProgress(100); importTimers.current = [] }, 600)]
+      return
+    }
+    if (!transport.selectMediaFile) { setFailed(true); return }
+    const response = await transport.selectMediaFile()
+    if (response.ok && response.data) { setVideoPath(response.data.path); setCancelled(false); setFailed(false); setStarted(true); setProgress(35) }
+    else if (response.error?.code !== 'selection_cancelled') setFailed(true)
+  }
+  const selectTranscript = async () => {
+    if (!transport) return
+    if (!transport.selectTranscriptFile) { setFailed(true); return }
+    const response = await transport.selectTranscriptFile()
+    if (response.ok && response.data) setTranscriptPath(response.data.path)
+    else if (response.error?.code !== 'selection_cancelled') setFailed(true)
+  }
+  const startImport = async () => {
+    if (!transport) {
+      clearImportTimers(); setCancelled(false); setFailed(false); setStarted(true); setProgress(35)
+      importTimers.current = [window.setTimeout(() => { setProgress(100); importTimers.current = [] }, 600)]
+      return
+    }
+    if (!videoPath || !transcriptPath || isImporting) return
+    const generation = ++importGeneration.current
+    setIsImporting(true); setStarted(true); setFailed(false); setCancelled(false); setProgress(50)
+    try {
+      if (!transport.importProjectFiles) { setFailed(true); setProgress(0); return }
+      const response = await transport.importProjectFiles({ projectId, videoPath, transcriptPath })
+      if (generation !== importGeneration.current) return
+      if (!response.ok) { setFailed(true); setProgress(0); return }
+      setProgress(100)
+      await onImported()
+      if (generation !== importGeneration.current) return
+      onClose()
+      window.setTimeout(() => triggerRef.current?.focus(), 0)
+    } catch {
+      if (generation === importGeneration.current) {
+        setFailed(true); setProgress(0)
+      }
+    } finally {
+      if (generation === importGeneration.current) setIsImporting(false)
+    }
   }
   const dialogRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -498,17 +927,18 @@ function ImportDialog({ triggerRef, onClose, onCancel }: { triggerRef: RefObject
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); closeDialog() }
       if (event.key !== 'Tab' || !dialogRef.current) return
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, select, [tabindex="0"]')].filter((element) => !element.hasAttribute('disabled'))
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter((element) => !element.hasAttribute('disabled'))
       if (!focusable.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
+      const first = focusable[0]; const last = focusable[focusable.length - 1]
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => { clearImportTimers(); document.removeEventListener('keydown', handleKeyDown) }
   }, [])
-  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>拖入视频或音频文件</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={startImport}>浏览文件</button><button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button></div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>talking-head.mp4</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy">FIXTURE_IO_ERROR：无法读取示例媒体。</p><button className="text-button" onClick={startImport}>重试读取 →</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small><button className="text-button" onClick={cancelImport}>取消读取</button></>}</div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={failed || (started && progress < 100)} onClick={() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) }}>{started && progress < 100 ? '继续准备…' : '开始编辑 →'}</button></div></div></div>
+  const displayName = videoPath.split(/[\\/]/).pop() ?? (transport ? '尚未选择视频' : 'talking-head.mp4')
+  const canStart = transport ? Boolean(videoPath && transcriptPath) && !isImporting : started && progress >= 100 && !failed
+  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>选择视频和 timed JSON 转写</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => void selectVideo()}>{transport ? '浏览视频' : '浏览文件'}</button>{transport && <button className="secondary-button" onClick={() => void selectTranscript()}>浏览转写 JSON</button>}{!transport && <button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button>}</div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>{displayName}</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy">导入失败：无法读取本地媒体或转写。</p><button className="text-button" onClick={() => void startImport()}>重试导入 →</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small><button className="text-button" onClick={cancelImport}>取消读取</button></>}</div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={!canStart} onClick={() => void (transport ? startImport() : (() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) })())}>{transport ? '开始导入 →' : '开始编辑 →'}</button></div></div></div>
 }
 
 export default App

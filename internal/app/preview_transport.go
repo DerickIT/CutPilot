@@ -3,10 +3,22 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+
+	"example.com/cutpilot/internal/domain"
+	"example.com/cutpilot/internal/media"
+	"example.com/cutpilot/internal/render"
 )
+
 // Preview response limits keep a future renderer from returning unbounded data
 // through the Wails JSON bridge.
 const (
@@ -52,10 +64,19 @@ func previewFrameFailure(code, path, message string) PreviewFrameResponse {
 	}
 }
 
-// inspectPreviewFrame validates the revision-aware request and returns the
-// fixture service's explicit unavailable result. A future renderer can use
-// previewFrameSuccess after producing a bounded, non-empty PNG.
+// inspectPreviewFrame validates the revision-aware request and renders one
+// bounded PNG from the matching project snapshot.
 func (s *Service) inspectPreviewFrame(request PreviewFrameRequest) PreviewFrameResponse {
+	return s.inspectPreviewFrameContext(context.Background(), request)
+}
+
+func (s *Service) inspectPreviewFrameContext(ctx context.Context, request PreviewFrameRequest) PreviewFrameResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return previewFrameCancellation(err)
+	}
 	if strings.TrimSpace(request.ProjectID) == "" {
 		return previewFrameFailure("project_id_required", "project_id", "project id is required")
 	}
@@ -71,21 +92,102 @@ func (s *Service) inspectPreviewFrame(request PreviewFrameRequest) PreviewFrameR
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if request.ProjectID != s.project.ProjectID {
+		s.mu.Unlock()
 		return previewFrameFailure("project_mismatch", "project_id", "project id does not match the current project")
 	}
 	if revision != s.project.Revision {
+		s.mu.Unlock()
 		return previewFrameFailure("stale_revision", "revision", "revision does not match the current revision")
 	}
+	state := s.project.State.Clone()
+	runner := s.previewRunner
+	s.mu.Unlock()
 
-	durationUS := int64(projectDuration(s.project.State))
-	if timeUS < 0 || timeUS >= durationUS {
-		return previewFrameFailure("time_out_of_range", "time_us", "time_us must be within the project duration")
+	if timeUS < 0 {
+		return previewFrameFailure("time_out_of_range", "time_us", "time_us must be non-negative and within the retained timeline duration")
+	}
+	renderTimeUS := domain.US(timeUS)
+	if err := ctx.Err(); err != nil {
+		return previewFrameCancellation(err)
 	}
 
-	return previewFrameFailure("preview_unavailable", "", "preview frame rendering is unavailable")
+	tempDir, err := os.MkdirTemp("", "cutpilot-preview-")
+	if err != nil {
+		return previewFrameFailure("preview_failed", "", "preview frame rendering failed")
+	}
+	defer os.RemoveAll(tempDir)
+	subtitlePath := filepath.Join(tempDir, "captions.srt")
+	outputPath := filepath.Join(tempDir, "frame.png")
+	plan, err := render.BuildPlan(state, subtitlePath)
+	if err != nil {
+		return previewFrameFailure("preview_failed", "", "preview frame rendering failed")
+	}
+	if domain.US(timeUS) >= plan.Duration {
+		return previewFrameFailure("time_out_of_range", "time_us", "time_us must be within the retained timeline duration")
+	}
+	ffmpegPath := strings.TrimSpace(os.Getenv("CUTPILOT_FFMPEG_PATH"))
+	if ffmpegPath == "" {
+		ffmpegPath = "ffmpeg"
+	}
+	if runner == nil {
+		runner = media.ExecRunner{}
+	}
+	_, err = render.Run(ctx, runner, render.Request{
+		FFmpegPath:    ffmpegPath,
+		Plan:          plan,
+		Subtitle:      subtitlePath,
+		Output:        outputPath,
+		Mode:          render.ModePreview,
+		PreviewTimeUS: renderTimeUS,
+	})
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return previewFrameCancellation(ctx.Err())
+		}
+		return previewFrameFailure("preview_failed", "", "preview frame rendering failed")
+	}
+	imageData, width, height, err := readPreviewPNG(outputPath)
+	if err != nil {
+		return previewFrameFailure("invalid_preview", "data.image", "preview image must be bounded base64 PNG")
+	}
+	return previewFrameSuccess(PreviewFrameData{
+		Image:          base64.StdEncoding.EncodeToString(imageData),
+		MIMEType:       previewFrameMIMEType,
+		Encoding:       previewFrameEncoding,
+		TimeUS:         strconv.FormatInt(timeUS, 10),
+		SourceRevision: strconv.FormatUint(revision, 10),
+		Width:          width,
+		Height:         height,
+	})
+}
+
+func previewFrameCancellation(err error) PreviewFrameResponse {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return previewFrameFailure("preview_cancelled", "", "preview frame rendering deadline exceeded")
+	}
+	return previewFrameFailure("preview_cancelled", "", "preview frame rendering cancelled")
+}
+
+func readPreviewPNG(path string) ([]byte, int, int, error) {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() <= 0 || info.Size() > MaxPreviewImageBytes {
+		return nil, 0, 0, errors.New("preview image is unavailable or too large")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, MaxPreviewImageBytes+1))
+	if err != nil || len(data) == 0 || len(data) > MaxPreviewImageBytes {
+		return nil, 0, 0, errors.New("preview image is unavailable or too large")
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width <= 0 || config.Width > MaxPreviewWidth || config.Height <= 0 || config.Height > MaxPreviewHeight {
+		return nil, 0, 0, errors.New("preview image dimensions are invalid")
+	}
+	return data, config.Width, config.Height, nil
 }
 
 // previewFrameSuccess is kept at the transport boundary so renderer wiring

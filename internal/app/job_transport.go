@@ -141,7 +141,60 @@ func (s *Service) CancelJob(request JobRequest) Response[JobSnapshot] {
 }
 
 func (s *Service) RetryJob(request JobRequest) Response[JobSnapshot] {
-	return s.transitionJob(request, true)
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](Error{Code: "service_closing", Message: "application is shutting down"})
+	}
+	if err := s.checkProject(request.ProjectID); err != nil {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](transportError(err, "project_id"))
+	}
+	if request.ID == "" {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](Error{Code: "invalid_input", Path: "id", Message: "id is required"})
+	}
+	if request.BaseRevision != "" {
+		revision, err := parseRevision(request.BaseRevision, "base_revision")
+		if err != nil {
+			s.mu.Unlock()
+			return Failure[JobSnapshot](transportError(err, "base_revision"))
+		}
+		if revision != s.project.Revision {
+			s.mu.Unlock()
+			return Failure[JobSnapshot](Error{Code: "stale_revision", Path: "base_revision", Message: "base revision does not match current revision"})
+		}
+	}
+	existing, err := s.jobs.Get(request.ID)
+	if err != nil {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](jobError(err))
+	}
+	if existing.Kind != "export" {
+		s.mu.Unlock()
+		return s.transitionJob(request, true)
+	}
+	if existing.SourceRevision != s.project.Revision {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](Error{Code: "stale_revision", Path: "source_revision", Message: "export source revision is no longer current"})
+	}
+	outputPath, err := exportOutputPath(existing.ID)
+	if err != nil {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](Error{Code: "output_unavailable", Path: "output_path", Message: "export output directory is unavailable"})
+	}
+	job, err := s.jobs.Retry(request.ID)
+	if err != nil {
+		s.mu.Unlock()
+		return Failure[JobSnapshot](jobError(err))
+	}
+	state := s.project.State.Clone()
+	revision := job.SourceRevision
+	response := Success(toJobSnapshot(s.project.ProjectID, job))
+	s.exportWG.Add(1)
+	s.mu.Unlock()
+	go s.runExport(job.ID, state, revision, job.RetryCount, outputPath)
+	return response
 }
 
 func (s *Service) transitionJob(request JobRequest, retry bool) Response[JobSnapshot] {
@@ -153,7 +206,7 @@ func (s *Service) transitionJob(request JobRequest, retry bool) Response[JobSnap
 	if request.ID == "" {
 		return Failure[JobSnapshot](Error{Code: "invalid_input", Path: "id", Message: "id is required"})
 	}
-	if request.BaseRevision != "" {
+	if retry && request.BaseRevision != "" {
 		revision, err := parseRevision(request.BaseRevision, "base_revision")
 		if err != nil {
 			return Failure[JobSnapshot](transportError(err, "base_revision"))
@@ -189,6 +242,9 @@ func (s *Service) ArtifactCurrent(request ArtifactCurrentRequest) Response[Artif
 	revision, err := parseRevision(request.SourceRevision, "source_revision")
 	if err != nil {
 		return Failure[ArtifactCurrent](transportError(err, "source_revision"))
+	}
+	if revision != s.project.Revision {
+		return Success(ArtifactCurrent{Current: false})
 	}
 	current, err := s.jobs.IsArtifactCurrent(request.ID, revision)
 	if err != nil {

@@ -40,3 +40,49 @@ func TestBuildPlanUsesRippleMappingForSubtitles(t *testing.T) {
 		t.Fatalf("srt = %q", text)
 	}
 }
+
+func TestBuildPlanOmitsDeletedAndBoundaryCues(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.mp4")
+	if err := os.WriteFile(source, []byte("placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := domain.NewState()
+	state.Assets["lesson"] = domain.Asset{ID: "lesson", Role: "main", DurationUS: 10_000_000, SourcePath: source}
+	clips, err := domain.RippleDelete([]domain.Clip{{ID: "main", AssetID: "lesson", Source: domain.Range{Start: 0, End: 10_000_000}}}, domain.Range{Start: 4_000_000, End: 6_000_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Clips = clips
+	state.Words = []domain.Word{
+		{ID: "before", Source: domain.Range{Start: 3_000_000, End: 4_000_000}, Text: "删除前"},
+		{ID: "deleted", Source: domain.Range{Start: 4_000_000, End: 6_000_000}, Text: "已删除"},
+		{ID: "after", Source: domain.Range{Start: 6_000_000, End: 7_000_000}, Text: "删除后"},
+	}
+	plan, err := BuildPlan(state, filepath.Join(dir, "captions.srt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Cues) != 2 || plan.Cues[0].Start != 3_000_000 || plan.Cues[0].End != 4_000_000 || plan.Cues[1].Start != 4_000_000 || plan.Cues[1].End != 5_000_000 {
+		t.Fatalf("cues = %#v", plan.Cues)
+	}
+}
+
+func TestBuildPlanAllowsNoRemainingSubtitles(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.mp4")
+	if err := os.WriteFile(source, []byte("placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := domain.NewState()
+	state.Assets["lesson"] = domain.Asset{ID: "lesson", Role: "main", DurationUS: 2_000_000, SourcePath: source}
+	state.Clips = []domain.Clip{{ID: "main", AssetID: "lesson", Source: domain.Range{Start: 0, End: 2_000_000}}}
+	state.Words = []domain.Word{{ID: "deleted", Source: domain.Range{Start: 2_000_000, End: 2_000_001}, Text: "不可见"}}
+	plan, err := BuildPlan(state, filepath.Join(dir, "empty.srt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Cues) != 0 {
+		t.Fatalf("cues = %#v", plan.Cues)
+	}
+}

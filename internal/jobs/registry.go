@@ -148,6 +148,13 @@ func NewRegistry() *Registry {
 // request is idempotent and returns its existing snapshot. Reusing an identity
 // with a different source revision or operation parameters is a conflict.
 func (r *Registry) Create(req CreateRequest) (Job, error) {
+	job, _, err := r.CreateOrGet(req)
+	return job, err
+}
+
+// CreateOrGet returns whether the pending job was newly inserted. Callers that
+// own execution should start a worker only when created is true.
+func (r *Registry) CreateOrGet(req CreateRequest) (Job, bool, error) {
 	identity := req.Identity
 	if identity == "" {
 		identity = req.Key
@@ -156,7 +163,7 @@ func (r *Registry) Create(req CreateRequest) (Job, error) {
 		identity = req.ID
 	}
 	if identity == "" {
-		return Job{}, Error{Code: CodeInvalidInput, Message: "identity is required"}
+		return Job{}, false, Error{Code: CodeInvalidInput, Message: "identity is required"}
 	}
 	id := req.ID
 	if id == "" {
@@ -178,16 +185,16 @@ func (r *Registry) Create(req CreateRequest) (Job, error) {
 	}
 	if existing, ok := r.jobs[identity]; ok {
 		if sameCreate(existing.job, id, kind, req.SourceRevision, params) {
-			return cloneJob(existing.job), nil
+			return cloneJob(existing.job), false, nil
 		}
-		return Job{}, Error{Code: CodeConflict, Message: "logical identity already exists", JobID: existing.job.ID}
+		return Job{}, false, Error{Code: CodeConflict, Message: "logical identity already exists", JobID: existing.job.ID}
 	}
 	for identityKey, existing := range r.jobs {
 		if existing.job.ID == id || existing.job.ID == identity {
-			return Job{}, Error{Code: CodeConflict, Message: "job ID already exists", JobID: existing.job.ID}
+			return Job{}, false, Error{Code: CodeConflict, Message: "job ID already exists", JobID: existing.job.ID}
 		}
 		if identityKey == id {
-			return Job{}, Error{Code: CodeConflict, Message: "job ID conflicts with a logical identity", JobID: existing.job.ID}
+			return Job{}, false, Error{Code: CodeConflict, Message: "job ID conflicts with a logical identity", JobID: existing.job.ID}
 		}
 	}
 	job := Job{
@@ -200,7 +207,7 @@ func (r *Registry) Create(req CreateRequest) (Job, error) {
 		Parameters:     params,
 	}
 	r.jobs[identity] = jobRecord{job: job}
-	return cloneJob(job), nil
+	return cloneJob(job), true, nil
 }
 
 func sameCreate(job Job, id, kind string, revision uint64, params map[string]string) bool {
@@ -372,15 +379,23 @@ func transitionError(job *Job, action string) error {
 	return Error{Code: CodeInvalidTransition, Message: fmt.Sprintf("cannot %s job in %s state", action, job.Status), JobID: job.ID}
 }
 
-// Run executes work under an owned attempt. Cancellation and retry can race
-// with a worker that returns late; the attempt token prevents that worker from
-// completing or failing a newer attempt for the same job.
+// Run executes work under an owned attempt and stores a default artifact when it succeeds.
+// Cancellation and retry can race with a worker that returns late; the attempt token
+// prevents that worker from completing or failing a newer attempt for the same job.
 func (r *Registry) Run(ctx context.Context, id string, work func(context.Context) error) (Job, error) {
+	return r.run(ctx, id, work, nil)
+}
+
+// RunWithArtifact executes work under an owned attempt and stores artifact on success.
+// Cancellation and retry can race with a worker that returns late; the attempt token
+// prevents that worker from completing or failing a newer attempt for the same job.
+func (r *Registry) RunWithArtifact(ctx context.Context, id string, work func(context.Context) error, artifact *Artifact) (Job, error) {
+	return r.run(ctx, id, work, artifact)
+}
+
+func (r *Registry) run(ctx context.Context, id string, work func(context.Context) error, artifact *Artifact) (Job, error) {
 	if work == nil || ctx == nil {
 		return Job{}, Error{Code: CodeInvalidInput, Message: "context and work are required", JobID: id}
-	}
-	if _, err := r.Start(id); err != nil {
-		return Job{}, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	r.mu.Lock()
@@ -391,11 +406,13 @@ func (r *Registry) Run(ctx context.Context, id string, work func(context.Context
 		return Job{}, Error{Code: CodeNotFound, Message: "job not found", JobID: id}
 	}
 	job := r.jobs[identity].job
-	if job.Status != StatusRunning {
+	if job.Status != StatusPending {
 		r.mu.Unlock()
 		cancel()
-		return cloneJob(job), Error{Code: CodeCancelled, Message: "job was cancelled before execution", JobID: job.ID}
+		return cloneJob(job), transitionError(&job, "start")
 	}
+	job.Status = StatusRunning
+	r.jobs[identity] = jobRecord{job: job}
 	r.nextToken++
 	token := r.nextToken
 	if r.activeRuns == nil {
@@ -429,7 +446,17 @@ func (r *Registry) Run(ctx context.Context, id string, work func(context.Context
 		return r.cancelRun(job.ID, token, err.Error())
 	}
 	return r.finishRun(job.ID, token, func(current *Job) error {
-		current.Artifact = (&Artifact{Ref: current.ID, SourceRevision: current.SourceRevision}).clone()
+		result := Artifact{Ref: current.ID, SourceRevision: current.SourceRevision}
+		if artifact != nil {
+			result = *artifact
+		}
+		if result.Ref == "" && result.Digest == "" {
+			result.Ref = current.ID
+		}
+		if result.SourceRevision != current.SourceRevision {
+			return Error{Code: CodeConflict, Message: "artifact source revision does not match job revision", JobID: current.ID}
+		}
+		current.Artifact = result.clone()
 		current.Progress = 100
 		current.Status = StatusCompleted
 		return nil

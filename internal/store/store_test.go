@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -22,6 +24,33 @@ func testTurn(projectID, id string, base uint64) domain.Turn {
 	return domain.Turn{
 		ID: id, ProjectID: projectID, BaseRevision: base, Actor: "user",
 		Ops: []domain.Op{{Kind: domain.OpEditWord, WordID: "word-1", Text: "世界"}},
+	}
+}
+
+func TestStoreCreateManifestFailureRollsBackProject(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json.tmp"), []byte("occupied"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(context.Background(), "project-retry", testState()); err == nil {
+		t.Fatal("Create succeeded with an occupied manifest temporary path")
+	}
+	if err := os.Remove(filepath.Join(dir, "manifest.json.tmp")); err != nil {
+		t.Fatal(err)
+	}
+
+	project, err := store.Create(context.Background(), "project-retry", testState())
+	if err != nil {
+		t.Fatalf("Create after manifest failure = %v", err)
+	}
+	if project.ProjectID != "project-retry" {
+		t.Fatalf("created project id = %q", project.ProjectID)
 	}
 }
 

@@ -14,6 +14,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function ApplyHistory(request: $models.HistoryRequest): $CancellablePromise<$models.HistoryActionEnvelope> {
+    return $Call.ByID(30352484, request);
+}
+
 export function ArtifactCurrent(request: $models.ArtifactCurrentRequest): $CancellablePromise<$models.Response<$models.ArtifactCurrent>> {
     return $Call.ByID(2467574947, request);
 }
@@ -30,12 +34,24 @@ export function DispatchTurn(request: $models.dispatchTurnRequest): $Cancellable
     return $Call.ByID(727889377, request);
 }
 
+/**
+ * ExportProject creates a revision-bound render job and runs it asynchronously.
+ * The output path is stable for a given job, so duplicate requests are idempotent.
+ */
+export function ExportProject(request: $models.ExportProjectRequest): $CancellablePromise<$models.Response<$models.ExportProjectResponse>> {
+    return $Call.ByID(1440914343, request);
+}
+
 export function FindWords(request: $models.findWordsRequest): $CancellablePromise<$models.wordsEnvelope> {
     return $Call.ByID(3214702252, request);
 }
 
 export function GetCleanupProposals(): $CancellablePromise<$models.cleanupProposalsEnvelope> {
     return $Call.ByID(2087705871);
+}
+
+export function GetHistory(request: $models.HistoryProjectRequest): $CancellablePromise<$models.HistoryEnvelope> {
+    return $Call.ByID(1587330748, request);
 }
 
 export function GetJob(request: $models.GetJobRequest): $CancellablePromise<$models.Response<$models.JobSnapshot>> {
@@ -72,7 +88,7 @@ export function ImportProjectFiles(request: $models.importProjectFilesRequest): 
 
 /**
  * InspectPreviewFrame validates the requested project revision and timestamp,
- * then returns an explicit unavailable result until a renderer is integrated.
+ * then renders a bounded PNG frame from the local source media.
  */
 export function InspectPreviewFrame(request: $models.PreviewFrameRequest): $CancellablePromise<$models.PreviewFrameResponse> {
     return $Call.ByID(1001470221, request);

@@ -166,6 +166,22 @@ func TestRunHonorsCancellationAndCompletes(t *testing.T) {
 	}
 }
 
+func TestRunWithArtifactStoresProvidedArtifact(t *testing.T) {
+	r := NewRegistry()
+	job, err := r.Create(CreateRequest{Identity: "export-artifact", SourceRevision: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := &Artifact{Ref: "C:\\exports\\render.mp4", SourceRevision: 12, Metadata: map[string]string{"output_path": "C:\\exports\\render.mp4"}}
+	got, err := r.RunWithArtifact(context.Background(), job.ID, func(context.Context) error { return nil }, artifact)
+	if err != nil || got.Status != StatusCompleted || got.Artifact == nil {
+		t.Fatalf("run with artifact = %#v, err %v", got, err)
+	}
+	if got.Artifact.Ref != artifact.Ref || got.Artifact.Metadata["output_path"] != artifact.Ref {
+		t.Fatalf("artifact = %#v", got.Artifact)
+	}
+}
+
 func TestConcurrentRegistryAccess(t *testing.T) {
 	r := NewRegistry()
 	job, err := r.Create(CreateRequest{Identity: "concurrent"})

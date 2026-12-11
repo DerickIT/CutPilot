@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from './App'
 import { fixtureMeta, fixtureProject } from './fixture'
-import type { Transport } from './transport'
+import { createFixtureTransport, type Transport, type WireTurn } from './transport'
 
 describe('fixture editor workflow', () => {
   it('shows knowledge and citation review surfaces', async () => {
@@ -106,5 +106,29 @@ describe('fixture editor workflow', () => {
     expect(screen.getByRole('button', { name: '取消' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.getByText('已取消导出任务，可以继续编辑。')).toBeVisible()
+  })
+  it('submits selected transcript source time as a canonical ripple-delete turn', async () => {
+    const user = userEvent.setup()
+    let submitted: WireTurn | null = null
+    const fixtureTransport = createFixtureTransport()
+    const transport: Transport = {
+      ...fixtureTransport,
+      dispatchTurn: async ({ turn }) => {
+        submitted = turn
+        return { ok: true, data: { revision: 2n } }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('TRANSPORT / PROJECTION')
+    await user.click(screen.getByRole('button', { name: '选择转写词 欢' }))
+    await user.click(screen.getByRole('button', { name: '删除所选词并 ripple 拼接' }))
+    expect(await screen.findByText(/已删除所选词对应的源区间并 ripple 拼接/)).toBeVisible()
+    const turn = submitted as WireTurn | null
+    expect(turn?.ops[0]).toMatchObject({
+      kind: 'clip.ripple_delete_range',
+      source: { start_us: expect.any(String), end_us: expect.any(String) },
+    })
+    expect(BigInt(turn?.ops[0].source?.end_us ?? '0')).toBeGreaterThan(BigInt(turn?.ops[0].source?.start_us ?? '0'))
   })
 })

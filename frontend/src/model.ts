@@ -73,7 +73,8 @@ export type EditorAction =
       readonly proposalIds: readonly string[];
       readonly decision: "accept" | "reject" | "restore";
     }
-  | { readonly type: "addTimelineItem"; readonly item: TimelineItem };
+  | { readonly type: "addTimelineItem"; readonly item: TimelineItem }
+  | { readonly type: "editWord"; readonly id: string; readonly text: string };
 
 export interface TimelineItemRect {
   readonly id: string;
@@ -302,6 +303,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case "addTimelineItem": {
       if (!validRange(action.item, state.durationUs) || itemAt(state, action.item.id) || hasOverlap(action.item, state.items)) return state;
       return withHistory(state, { ...snapshotOf(state), items: [...state.items, { ...action.item }] });
+    }
+    case "editWord": {
+      const text = action.text.trim();
+      const word = state.words.find((candidate) => candidate.id === action.id);
+      if (!word || text.length === 0 || word.text === text) return state;
+      const words = state.words.map((candidate) => candidate.id === action.id ? { ...candidate, text } : candidate);
+      return withHistory(state, { ...snapshotOf(state), words });
     }
     case "undo": {
       const previous = state.past[state.past.length - 1];

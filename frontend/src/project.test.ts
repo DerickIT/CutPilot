@@ -40,4 +40,33 @@ describe('project projection', () => {
     expect(projection.proposals[0]).toMatchObject({ id: 'cleanup-1', startWordId: 'w1', endWordId: 'w2' })
     expect(projection.editorState.items[0]).toMatchObject({ lane: 'main', label: 'lesson.mp4', startUs: 0n, endUs: 10_000_000n })
   })
+  it('loads all source words and maps retained words into the ripple timeline', async () => {
+    let requestedSourceEnd = 0n
+    const cutTransport: Transport = {
+      ...transport,
+      projectSummary: async () => response({ projectId: 'p1', revision: 8n, durationUs: 7_000_000n, assetCount: 1, clipCount: 2, wordCount: 2 }),
+      getTranscriptRange: async ({ range }) => {
+        requestedSourceEnd = range.endUs
+        return response({ words: [
+          { id: 'before', source: { startUs: 0n, endUs: 1_000_000n }, text: '前段' },
+          { id: 'after', source: { startUs: 8_000_000n, endUs: 9_000_000n }, text: '后段' },
+        ] })
+      },
+      getTimeline: async () => response({
+        clips: [
+          { id: 'clip-left', assetId: 'lesson.mp4', source: { startUs: 0n, endUs: 4_000_000n } },
+          { id: 'clip-right', assetId: 'lesson.mp4', source: { startUs: 7_000_000n, endUs: 10_000_000n } },
+        ],
+        overlays: [],
+      }),
+    }
+    const projection = await loadProjectProjection(cutTransport)
+    expect(requestedSourceEnd).toBe((1n << 63n) - 1n)
+    expect(projection.durationUs).toBe(7_000_000n)
+    expect(projection.words).toEqual([
+      { id: 'before', text: '前段', startUs: 0n, endUs: 1_000_000n },
+      { id: 'after', text: '后段', startUs: 5_000_000n, endUs: 6_000_000n },
+    ])
+    expect(projection.sourceRanges.get('after')).toEqual({ startUs: 8_000_000n, endUs: 9_000_000n })
+  })
 })

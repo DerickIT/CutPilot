@@ -47,6 +47,7 @@ export interface ProjectProjection {
   readonly language: string
   readonly aspectRatio: string
   readonly assetName: string
+  readonly sourceRanges: ReadonlyMap<string, TranscriptWord['source']>
   readonly words: readonly EditorTranscriptWord[]
   readonly items: readonly TimelineItem[]
   readonly proposals: readonly CleanupProposal[]
@@ -92,13 +93,50 @@ const fixtureVisualProposals: readonly VisualProposal[] = [
   },
 ]
 
-function editorWords(words: readonly TranscriptWord[]): readonly EditorTranscriptWord[] {
-  return words.map((word) => ({
-    id: word.id,
-    text: word.text,
-    startUs: word.source.startUs,
-    endUs: word.source.endUs,
-  }))
+type TimelineSegment = {
+	readonly clipId: string
+	readonly assetId: string
+	readonly sourceStartUs: bigint
+	readonly sourceEndUs: bigint
+	readonly timelineStartUs: bigint
+	readonly timelineEndUs: bigint
+}
+
+function timelineSegments(clips: TimelineResponse['clips']): readonly TimelineSegment[] {
+	const ordered = [...clips].sort((left, right) => {
+		if (left.source.startUs !== right.source.startUs) return left.source.startUs < right.source.startUs ? -1 : 1
+		return left.id.localeCompare(right.id)
+	})
+	let cursorUs = 0n
+	return ordered.map((clip) => {
+		const durationUs = clip.source.endUs - clip.source.startUs
+		const segment = {
+			clipId: clip.id,
+			assetId: clip.assetId,
+			sourceStartUs: clip.source.startUs,
+			sourceEndUs: clip.source.endUs,
+			timelineStartUs: cursorUs,
+			timelineEndUs: cursorUs + durationUs,
+		}
+		cursorUs = segment.timelineEndUs
+		return segment
+	})
+}
+
+function editorWords(words: readonly TranscriptWord[], segments: readonly TimelineSegment[]): { readonly words: readonly EditorTranscriptWord[]; readonly sourceRanges: ReadonlyMap<string, TranscriptWord['source']> } {
+	const sourceRanges = new Map<string, TranscriptWord['source']>()
+	const projectedWords = words.flatMap((word) => {
+		const segment = segments.find((candidate) => word.source.startUs >= candidate.sourceStartUs && word.source.endUs <= candidate.sourceEndUs)
+		if (!segment) return []
+		sourceRanges.set(word.id, word.source)
+		return [{
+			id: word.id,
+			text: word.text,
+			startUs: segment.timelineStartUs + word.source.startUs - segment.sourceStartUs,
+			endUs: segment.timelineStartUs + word.source.endUs - segment.sourceStartUs,
+		}]
+	})
+	return { words: projectedWords, sourceRanges }
 }
 
 function overlayItem(overlay: Overlay): TimelineItem {
@@ -116,16 +154,12 @@ function overlayItem(overlay: Overlay): TimelineItem {
   }
 }
 
-function timelineItems(response: TimelineResponse, durationUs: bigint): readonly TimelineItem[] {
-  let cursorUs = 0n
-  const clips: TimelineItem[] = []
-  for (const clip of response.clips) {
-    const sourceDurationUs = clip.source.endUs - clip.source.startUs
-    if (sourceDurationUs <= 0n || cursorUs >= durationUs) continue
-    const endUs = cursorUs + sourceDurationUs > durationUs ? durationUs : cursorUs + sourceDurationUs
-    clips.push({ id: clip.id, lane: 'main', label: clip.assetId, startUs: cursorUs, endUs, sourceId: clip.assetId })
-    cursorUs = endUs
-  }
+function timelineItems(response: TimelineResponse, durationUs: bigint, segments: readonly TimelineSegment[]): readonly TimelineItem[] {
+  const clips = segments.flatMap((segment) => {
+    if (segment.timelineStartUs >= durationUs) return []
+    const endUs = segment.timelineEndUs > durationUs ? durationUs : segment.timelineEndUs
+    return [{ id: segment.clipId, lane: 'main' as const, label: segment.assetId, startUs: segment.timelineStartUs, endUs, sourceId: segment.assetId }]
+  })
   return [...clips, ...response.overlays.map(overlayItem)]
 }
 
@@ -158,16 +192,19 @@ function buildProjection(input: {
   readonly citations?: readonly CitationItem[]
   readonly visualProposals?: readonly VisualProposal[]
 }): ProjectProjection {
-  const words = editorWords(input.words)
-  const items = timelineItems(input.timeline, input.summary.durationUs)
+  const durationUs = input.summary.durationUs > 0n ? input.summary.durationUs : 1_000_000n
+  const segments = timelineSegments(input.timeline.clips)
+  const { words, sourceRanges } = editorWords(input.words, segments)
+  const items = timelineItems(input.timeline, durationUs, segments)
   return {
     projectId: input.summary.projectId,
     revision: input.summary.revision,
     title: DEFAULT_PROJECT_TITLE,
-    durationUs: input.summary.durationUs,
+    durationUs,
     language: fixtureMeta.language,
     aspectRatio: fixtureMeta.aspectRatio,
-    assetName: input.timeline.clips[0]?.assetId ?? DEFAULT_ASSET_NAME,
+    assetName: input.timeline.clips[0]?.assetId ?? '尚未导入视频',
+    sourceRanges,
     words,
     items,
     proposals: input.proposals,
@@ -175,7 +212,7 @@ function buildProjection(input: {
     knowledge: input.knowledge ?? [],
     citations: input.citations ?? [],
     visualProposals: input.visualProposals ?? [],
-    editorState: createEditorState({ durationUs: input.summary.durationUs, items, words, proposals: input.proposals }),
+    editorState: createEditorState({ durationUs, items, words, proposals: input.proposals }),
   }
 }
 
@@ -205,6 +242,7 @@ export function createFixtureProjection(): ProjectProjection {
     language: fixtureMeta.language,
     aspectRatio: fixtureMeta.aspectRatio,
     assetName: DEFAULT_ASSET_NAME,
+    sourceRanges: new Map(words.map((word) => [word.id, { startUs: word.startUs, endUs: word.endUs }])),
     words,
     items,
     proposals,
@@ -219,7 +257,7 @@ export function createFixtureProjection(): ProjectProjection {
 export async function loadProjectProjection(transport: Transport): Promise<ProjectProjection> {
   const summary = successful(await transport.projectSummary(), 'project summary')
   const [transcript, timeline, templates, cleanup] = await Promise.all([
-    transport.getTranscriptRange({ range: { startUs: 0n, endUs: summary.durationUs } }),
+    transport.getTranscriptRange({ range: { startUs: 0n, endUs: (1n << 63n) - 1n } }),
     transport.getTimeline(),
     transport.searchTemplates({ query: '' }),
     transport.getCleanupProposals(),
@@ -230,9 +268,10 @@ export async function loadProjectProjection(transport: Transport): Promise<Proje
   const cleanupData = successful(cleanup, 'cleanup proposals')
   const descriptors = templateData.templates
   const mappedTemplates = descriptors.length > 0 ? templateCardsFromDescriptors(descriptors) : []
+  const wordIDs = new Set(transcriptData.words.map((word) => word.id))
   const proposals = cleanupData.ops.flatMap((op, index) => {
     const candidate = op as { readonly kind?: unknown; readonly id?: unknown; readonly start_word_id?: unknown; readonly end_word_id?: unknown; readonly reason?: unknown }
-    if (candidate.kind !== 'cleanup_proposal' || typeof candidate.id !== 'string' || typeof candidate.start_word_id !== 'string' || typeof candidate.end_word_id !== 'string') return []
+    if (candidate.kind !== 'cleanup_proposal' || typeof candidate.id !== 'string' || typeof candidate.start_word_id !== 'string' || typeof candidate.end_word_id !== 'string' || !wordIDs.has(candidate.start_word_id) || !wordIDs.has(candidate.end_word_id)) return []
     return [{
       id: candidate.id,
       startWordId: candidate.start_word_id,

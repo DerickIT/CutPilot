@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,10 +23,16 @@ import (
 
 // Service is the Wails-facing application facade.
 type Service struct {
-	mu      sync.Mutex
-	project domain.RevisionedState
-	jobs    *jobs.Registry
-	store   *store.Store
+	mu            sync.Mutex
+	project       domain.RevisionedState
+	jobs          *jobs.Registry
+	store         *store.Store
+	probe         *media.ProbeService
+	previewRunner media.ProcessRunner
+	exportRunner  media.ProcessRunner
+	exportWG      sync.WaitGroup
+	exportMu      sync.Mutex
+	closing       bool
 }
 
 func fixtureState() domain.State {
@@ -357,19 +364,29 @@ func (s *Service) ImportProject(request importProjectRequest) importProjectEnvel
 		return importProjectEnvelope{Error: &wireError{Code: "project_id_required", Path: "project_id", Message: "project id is required"}}
 	}
 	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return importProjectEnvelope{Error: &wireError{Code: "service_closing", Path: "project", Message: "service is closing"}}
+	}
 	projectID := s.project.ProjectID
 	baseRevision := s.project.Revision
+	initialState := s.project.State.Clone()
+	configuredProbe := s.probe
 	s.mu.Unlock()
 	if request.ProjectID != projectID {
 		return importProjectEnvelope{Error: &wireError{Code: "project_mismatch", Path: "project_id", Message: "project id does not match the current project"}}
 	}
-	probePath := os.Getenv("CUTPILOT_MEDIA_FFPROBE_PATH")
-	if probePath == "" {
-		probePath = "ffprobe"
-	}
-	probe, err := media.NewProbeService(media.ProbeConfig{ExecutablePath: probePath})
-	if err != nil {
-		return importProjectEnvelope{Error: &wireError{Code: "probe_failed", Path: "video_path", Message: "media probe is unavailable"}}
+	probe := configuredProbe
+	if probe == nil {
+		probePath := os.Getenv("CUTPILOT_MEDIA_FFPROBE_PATH")
+		if probePath == "" {
+			probePath = "ffprobe"
+		}
+		var err error
+		probe, err = media.NewProbeService(media.ProbeConfig{ExecutablePath: probePath})
+		if err != nil {
+			return importProjectEnvelope{Error: &wireError{Code: "probe_failed", Path: "video_path", Message: "media probe is unavailable"}}
+		}
 	}
 	imported, err := media.ImportSource(context.Background(), probe, request.VideoPath)
 	if err != nil {
@@ -379,16 +396,18 @@ func (s *Service) ImportProject(request importProjectRequest) importProjectEnvel
 	if err != nil {
 		return importProjectEnvelope{Error: &wireError{Code: "transcript_invalid", Path: "transcript_json", Message: err.Error()}}
 	}
+	ops := importResetOps(initialState)
+	ops = append(ops,
+		domain.Op{Kind: domain.OpAddAsset, Asset: &imported.Asset},
+		domain.Op{Kind: domain.OpAddClip, Clip: &imported.Clip},
+		domain.Op{Kind: domain.OpSetTranscript, Words: words},
+	)
 	turn := domain.Turn{
-		ID:           request.ProjectID + ":import:" + imported.Asset.ID,
+		ID:           request.ProjectID + ":import:" + strconv.FormatUint(baseRevision, 10) + ":" + imported.Asset.ID,
 		ProjectID:    request.ProjectID,
 		BaseRevision: baseRevision,
 		Actor:        "import",
-		Ops: []domain.Op{
-			{Kind: domain.OpAddAsset, Asset: &imported.Asset},
-			{Kind: domain.OpAddClip, Clip: &imported.Clip},
-			{Kind: domain.OpSetTranscript, Words: words},
-		},
+		Ops:          ops,
 	}
 	response := s.DispatchTurn(dispatchTurnRequest{Turn: encodeTurn(turn)})
 	if !response.OK {
@@ -397,12 +416,47 @@ func (s *Service) ImportProject(request importProjectRequest) importProjectEnvel
 	return okImport(importProjectData{ProjectID: request.ProjectID, Revision: response.Data.Revision, AssetID: imported.Asset.ID, DurationUS: strconv.FormatInt(int64(imported.Asset.DurationUS), 10), WordCount: len(words)})
 }
 
+// importResetOps removes the current project content in dependency order so a
+// successful import leaves exactly one main asset, one clip, and its transcript.
+func importResetOps(state domain.State) []domain.Op {
+	overlayIDs := make([]string, 0, len(state.Overlays))
+	for _, overlay := range state.Overlays {
+		overlayIDs = append(overlayIDs, overlay.ID)
+	}
+	sort.Strings(overlayIDs)
+	clipIDs := make([]string, 0, len(state.Clips))
+	for _, clip := range state.Clips {
+		clipIDs = append(clipIDs, clip.ID)
+	}
+	sort.Strings(clipIDs)
+	assetIDs := make([]string, 0, len(state.Assets))
+	for id := range state.Assets {
+		assetIDs = append(assetIDs, id)
+	}
+	sort.Strings(assetIDs)
+	ops := make([]domain.Op, 0, len(overlayIDs)+len(clipIDs)+len(assetIDs))
+	for _, id := range overlayIDs {
+		ops = append(ops, domain.Op{Kind: domain.OpRemoveOverlay, ID: id})
+	}
+	for _, id := range clipIDs {
+		ops = append(ops, domain.Op{Kind: domain.OpRemoveClip, ID: id})
+	}
+	for _, id := range assetIDs {
+		ops = append(ops, domain.Op{Kind: domain.OpRemoveAsset, ID: id})
+	}
+	return ops
+}
+
 func (s *Service) ProjectSummary() projectSummaryResponse {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	duration, err := timelineDuration(s.project.State)
+	if err != nil {
+		return failProjectSummary(toWireError(err, "clips"))
+	}
 	return okProjectSummary(projectSummaryData{
 		ProjectID: s.project.ProjectID, Revision: strconv.FormatUint(s.project.Revision, 10),
-		DurationUS: strconv.FormatInt(int64(projectDuration(s.project.State)), 10),
+		DurationUS: strconv.FormatInt(int64(duration), 10),
 		AssetCount: len(s.project.State.Assets), ClipCount: len(s.project.State.Clips), WordCount: len(s.project.State.Words),
 	})
 }
@@ -476,7 +530,7 @@ func (s *Service) GetCleanupProposals() cleanupProposalsEnvelope {
 }
 
 // InspectPreviewFrame validates the requested project revision and timestamp,
-// then returns an explicit unavailable result until a renderer is integrated.
+// then renders a bounded PNG frame from the local source media.
 func (s *Service) InspectPreviewFrame(request PreviewFrameRequest) PreviewFrameResponse {
 	return s.inspectPreviewFrame(request)
 }
@@ -488,6 +542,9 @@ func (s *Service) DispatchTurn(request dispatchTurnRequest) dispatchTurnEnvelope
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closing {
+		return failDispatch(wireError{Code: "service_closing", Path: "turn", Message: "service is closing"})
+	}
 	if s.store != nil {
 		committed, err := s.store.ApplyTurn(context.Background(), turn)
 		if err != nil {
@@ -516,14 +573,15 @@ func (s *Service) DispatchTurn(request dispatchTurnRequest) dispatchTurnEnvelope
 	return okDispatch(dispatchTurnResponse{Turn: encodeTurn(turn), Revision: strconv.FormatUint(next.Revision, 10)})
 }
 
-func projectDuration(state domain.State) domain.US {
-	var duration domain.US
-	for _, asset := range state.Assets {
-		if asset.DurationUS > duration {
-			duration = asset.DurationUS
-		}
+func timelineDuration(state domain.State) (domain.US, error) {
+	segments, err := domain.TimelineSegments(state.Clips)
+	if err != nil {
+		return 0, err
 	}
-	return duration
+	if len(segments) == 0 {
+		return 0, nil
+	}
+	return segments[len(segments)-1].Timeline.End, nil
 }
 
 func parseInt64(value, path string) (int64, error) {

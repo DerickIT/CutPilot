@@ -28,7 +28,17 @@ export type Capability =
   | 'get_cleanup_proposals'
   | 'inspect_preview_frame'
   | 'dispatch_turn'
+  | 'export_project'
+  | 'get_job'
+  | 'cancel_job'
+  | 'retry_job'
+  | 'artifact_current'
+  | 'select_media_file'
+  | 'select_transcript_file'
   | 'import_project'
+  | 'import_project_files'
+  | 'get_history'
+  | 'apply_history'
 export interface TimeRange {
   readonly startUs: bigint
   readonly endUs: bigint
@@ -135,12 +145,20 @@ export interface ImportProjectRequest {
   readonly videoPath: string
   readonly transcriptJSON: Uint8Array
 }
+export interface ImportProjectFilesRequest {
+  readonly projectId: string
+  readonly videoPath: string
+  readonly transcriptPath: string
+}
 export interface ImportProjectResponse {
   readonly projectId: string
   readonly revision: bigint
   readonly assetId: string
   readonly durationUs: bigint
   readonly wordCount: number
+}
+export interface FileSelectionResponse {
+  readonly path: string
 }
 
 export interface WireRange {
@@ -184,6 +202,28 @@ export interface DispatchTurnRequest {
 export interface DispatchTurnResponse {
   readonly revision: bigint
 }
+export interface JobSnapshot {
+  readonly projectId: string
+  readonly id: string
+  readonly identity: string
+  readonly kind: string
+  readonly sourceRevision: bigint
+  readonly status: string
+  readonly progress: number
+  readonly retryCount: number
+  readonly artifact?: { readonly ref?: string; readonly digest?: string; readonly sourceRevision: bigint; readonly metadata?: Readonly<Record<string, string>> }
+  readonly failure?: { readonly code: string; readonly message: string; readonly retryable: boolean }
+}
+export interface ExportProjectRequest { readonly projectId: string; readonly sourceRevision: bigint }
+export interface ExportProjectResponse { readonly job: JobSnapshot; readonly outputPath: string }
+export interface GetJobRequest { readonly projectId: string; readonly id: string }
+export interface CancelJobRequest { readonly projectId: string; readonly id: string; readonly baseRevision?: bigint }
+export interface RetryJobRequest { readonly projectId: string; readonly id: string; readonly baseRevision?: bigint }
+export interface ArtifactCurrentRequest { readonly projectId: string; readonly id: string; readonly sourceRevision: bigint }
+export interface HistoryEntry { readonly id: string }
+export interface HistoryResponse { readonly undo: readonly HistoryEntry[]; readonly redo: readonly HistoryEntry[] }
+export interface HistoryActionRequest { readonly projectId: string; readonly direction: 'undo' | 'redo' }
+export interface HistoryActionResponse { readonly revision: bigint }
 
 export interface Transport {
   projectSummary(request?: ProjectSummaryRequest): Promise<TransportResponse<ProjectSummary>>
@@ -196,7 +236,17 @@ export interface Transport {
   getCleanupProposals(request?: CleanupProposalsRequest): Promise<TransportResponse<CleanupProposalsResponse>>
   inspectPreviewFrame(request: InspectPreviewFrameRequest): Promise<TransportResponse<InspectPreviewFrameResponse>>
   dispatchTurn(request: DispatchTurnRequest): Promise<TransportResponse<DispatchTurnResponse>>
+  exportProject?(request: ExportProjectRequest): Promise<TransportResponse<ExportProjectResponse>>
+  getJob?(request: GetJobRequest): Promise<TransportResponse<JobSnapshot>>
+  cancelJob?(request: CancelJobRequest): Promise<TransportResponse<JobSnapshot>>
+  retryJob?(request: RetryJobRequest): Promise<TransportResponse<JobSnapshot>>
+  artifactCurrent?(request: ArtifactCurrentRequest): Promise<TransportResponse<{ readonly current: boolean }>>
+  history?(request: { readonly projectId: string }): Promise<TransportResponse<HistoryResponse>>
+  applyHistory?(request: HistoryActionRequest): Promise<TransportResponse<HistoryActionResponse>>
+  selectMediaFile?(): Promise<TransportResponse<FileSelectionResponse>>
+  selectTranscriptFile?(): Promise<TransportResponse<FileSelectionResponse>>
   importProject(request: ImportProjectRequest): Promise<TransportResponse<ImportProjectResponse>>
+  importProjectFiles?(request: ImportProjectFilesRequest): Promise<TransportResponse<ImportProjectResponse>>
 }
 
 /**
@@ -211,6 +261,8 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
   return {
     invoke(capability, request) {
       switch (capability) {
+        case 'select_media_file': return WailsService.Service.SelectMediaFile()
+        case 'select_transcript_file': return WailsService.Service.SelectTranscriptFile()
         case 'project_summary': return WailsService.Service.ProjectSummary()
         case 'get_transcript_range': return WailsService.Service.GetTranscriptRange(request as { range: { start_us: string; end_us: string } })
         case 'find_words': return WailsService.Service.FindWords(request as { query: string })
@@ -221,7 +273,15 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'get_cleanup_proposals': return WailsService.Service.GetCleanupProposals()
         case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { project_id: string; revision: string; time_us: string })
         case 'dispatch_turn': return WailsService.Service.DispatchTurn(request as Parameters<typeof WailsService.Service.DispatchTurn>[0])
+        case 'export_project': return WailsService.Service.ExportProject(request as Parameters<typeof WailsService.Service.ExportProject>[0])
+        case 'get_job': return WailsService.Service.GetJob(request as { project_id: string; id: string })
+        case 'cancel_job': return WailsService.Service.CancelJob(request as { project_id: string; id: string; base_revision?: string })
+        case 'retry_job': return WailsService.Service.RetryJob(request as { project_id: string; id: string; base_revision?: string })
+        case 'artifact_current': return WailsService.Service.ArtifactCurrent(request as { project_id: string; id: string; source_revision: string })
         case 'import_project': return WailsService.Service.ImportProject(request as { project_id: string; video_path: string; transcript_json: string | null })
+        case 'import_project_files': return WailsService.Service.ImportProjectFiles(request as { project_id: string; video_path: string; transcript_path: string })
+        case 'get_history': return WailsService.Service.GetHistory(request as { project_id: string })
+        case 'apply_history': return WailsService.Service.ApplyHistory(request as { project_id: string; direction: string })
         default: throw new TransportProtocolError(`unsupported Wails capability: ${capability}`)
       }
     },
@@ -496,6 +556,66 @@ function decodeDispatchTurn(value: unknown): DispatchTurnResponse {
   const response = objectRecord(value, 'dispatch turn')
   return { revision: decodeUint64(response.revision, 'dispatch_turn.revision') }
 }
+function decodeHistory(value: unknown): HistoryResponse {
+  const response = objectRecord(value, 'history')
+  const decodeEntries = (input: unknown, label: string): readonly HistoryEntry[] => objectRecord(input, label).items as readonly HistoryEntry[]
+  const decode = (input: unknown, label: string): readonly HistoryEntry[] => {
+    if (!Array.isArray(input)) throw new TransportProtocolError(`${label} must be an array`)
+    return input.map((item, index) => ({ id: requiredString(objectRecord(item, `${label}[${index}]`).id, `${label}[${index}].id`) }))
+  }
+  return { undo: decode(response.undo, 'history.undo'), redo: decode(response.redo, 'history.redo') }
+}
+function decodeHistoryAction(value: unknown): HistoryActionResponse {
+  return { revision: decodeUint64(objectRecord(value, 'history action').revision, 'history.revision') }
+}
+function decodeJobSnapshot(value: unknown): JobSnapshot {
+  const job = objectRecord(value, 'job')
+  const progress = requiredSafeNumber(job.progress, 'job.progress')
+  if (progress < 0 || progress > 100) throw new TransportProtocolError('job.progress must be between 0 and 100')
+  const artifactValue = job.artifact
+  const artifact = artifactValue === undefined || artifactValue === null ? undefined : (() => {
+    const item = objectRecord(artifactValue, 'job.artifact')
+    const metadataValue = item.metadata
+    let metadata: Readonly<Record<string, string>> | undefined
+    if (metadataValue !== undefined && metadataValue !== null) {
+      const record = objectRecord(metadataValue, 'job.artifact.metadata')
+      metadata = Object.fromEntries(Object.entries(record).map(([key, value]) => [key, requiredString(value, `job.artifact.metadata.${key}`)]))
+    }
+    return {
+      ...(item.ref === undefined ? {} : { ref: requiredString(item.ref, 'job.artifact.ref') }),
+      ...(item.digest === undefined ? {} : { digest: requiredString(item.digest, 'job.artifact.digest') }),
+      sourceRevision: decodeUint64(item.source_revision, 'job.artifact.source_revision'),
+      ...(metadata ? { metadata } : {}),
+    }
+  })()
+  const failureValue = job.failure
+  const failure = failureValue === undefined || failureValue === null ? undefined : (() => {
+    const item = objectRecord(failureValue, 'job.failure')
+    return { code: requiredString(item.code, 'job.failure.code'), message: requiredString(item.message, 'job.failure.message'), retryable: requiredBoolean(item.retryable, 'job.failure.retryable') }
+  })()
+  return {
+    projectId: requiredString(job.project_id, 'job.project_id'),
+    id: requiredString(job.id, 'job.id'),
+    identity: requiredString(job.identity, 'job.identity'),
+    kind: requiredString(job.kind, 'job.kind'),
+    sourceRevision: decodeUint64(job.source_revision, 'job.source_revision'),
+    status: requiredString(job.status, 'job.status'),
+    progress,
+    retryCount: requiredSafeNumber(job.retry_count, 'job.retry_count'),
+    ...(artifact ? { artifact } : {}),
+    ...(failure ? { failure } : {}),
+  }
+}
+
+function decodeExportProject(value: unknown): ExportProjectResponse {
+  const response = objectRecord(value, 'export project')
+  return { job: decodeJobSnapshot(response.job), outputPath: requiredString(response.output_path, 'export_project.output_path') }
+}
+
+function decodeArtifactCurrent(value: unknown): { readonly current: boolean } {
+  const response = objectRecord(value, 'artifact current')
+  return { current: requiredBoolean(response.current, 'artifact_current.current') }
+}
 
 function decodeImportProject(value: unknown): ImportProjectResponse {
   const response = objectRecord(value, 'import project')
@@ -526,6 +646,16 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
 
   return {
     projectSummary: (request = {}) => call('project_summary', request, decodeProjectSummary),
+    selectMediaFile: async () => {
+      const path = await invoker.invoke('select_media_file', {})
+      if (typeof path !== 'string') throw new TransportProtocolError('selected media path must be a string')
+      return path.length > 0 ? { ok: true, data: { path } } : { ok: false, error: { code: 'selection_cancelled', message: 'media file selection was cancelled' } }
+    },
+    selectTranscriptFile: async () => {
+      const path = await invoker.invoke('select_transcript_file', {})
+      if (typeof path !== 'string') throw new TransportProtocolError('selected transcript path must be a string')
+      return path.length > 0 ? { ok: true, data: { path } } : { ok: false, error: { code: 'selection_cancelled', message: 'transcript file selection was cancelled' } }
+    },
     getTranscriptRange: (request) => call('get_transcript_range', { range: requestRange(request.range) }, decodeTranscriptRange),
     findWords: (request) => call('find_words', request, decodeFindWords),
     getScenePlan: (request = {}) => call('get_scene_plan', request, decodeScenePlan),
@@ -544,11 +674,26 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
         : await invoker.invoke('dispatch_turn', request)
       return decodeTransportResponse(response, decodeDispatchTurn)
     },
+    exportProject: (request) => call('export_project', {
+      project_id: request.projectId,
+      source_revision: encodeUint64(request.sourceRevision, 'source_revision'),
+    }, decodeExportProject),
+    getJob: (request) => call('get_job', { project_id: request.projectId, id: request.id }, decodeJobSnapshot),
+    cancelJob: (request) => call('cancel_job', { project_id: request.projectId, id: request.id }, decodeJobSnapshot),
+    retryJob: (request) => call('retry_job', { project_id: request.projectId, id: request.id, ...(request.baseRevision === undefined ? {} : { base_revision: encodeUint64(request.baseRevision, 'base_revision') }) }, decodeJobSnapshot),
+    artifactCurrent: (request) => call('artifact_current', { project_id: request.projectId, id: request.id, source_revision: encodeUint64(request.sourceRevision, 'source_revision') }, decodeArtifactCurrent),
     importProject: (request) => call('import_project', {
       project_id: request.projectId,
       video_path: request.videoPath,
       transcript_json: encodeBase64(request.transcriptJSON),
     }, decodeImportProject),
+    importProjectFiles: (request) => call('import_project_files', {
+      project_id: request.projectId,
+      video_path: request.videoPath,
+      transcript_path: request.transcriptPath,
+    }, decodeImportProject),
+    history: (request) => call('get_history', { project_id: request.projectId }, decodeHistory),
+    applyHistory: (request) => call('apply_history', { project_id: request.projectId, direction: request.direction }, decodeHistoryAction),
   }
 }
 
@@ -577,6 +722,8 @@ function createFixtureTransport(): Transport {
   }))
 
   return {
+    history: async () => ({ ok: true, data: { undo: [], redo: [] } }),
+    applyHistory: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot apply history' } }),
     projectSummary: async () => ({
       ok: true,
       data: {
@@ -606,8 +753,11 @@ function createFixtureTransport(): Transport {
       error: { code: 'preview_unavailable', message: 'fixture frame rendering is unavailable' },
       warnings: [`requested preview at revision ${revision} and time ${timeUs}us`],
     }),
-    dispatchTurn: async ({ turn }) => ({ ok: true, data: { turn, revision: 1n } }),
+    dispatchTurn: async ({ turn }) => ({ ok: true, data: { revision: 1n } }),
+    selectMediaFile: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot select local media' } }),
+    selectTranscriptFile: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot select local transcript' } }),
     importProject: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot import local media' } }),
+    importProjectFiles: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot import local media' } }),
   }
 }
 

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	storeSchemaVersion = 1
+	storeSchemaVersion = 2
 	manifestVersion    = 1
 )
 
@@ -50,6 +50,20 @@ type Project struct {
 type CommitResult struct {
 	Project   Project
 	Duplicate bool
+	Inverse   domain.Turn
+}
+
+// HistoryEntry is a durable canonical edit and its inverse turn.
+type HistoryEntry struct {
+	EntryID string
+	Turn    domain.Turn
+	Inverse domain.Turn
+}
+
+// HistorySnapshot reports the two persistent edit stacks in execution order.
+type HistorySnapshot struct {
+	Undo []HistoryEntry
+	Redo []HistoryEntry
 }
 
 type manifest struct {
@@ -127,6 +141,35 @@ func (s *Store) migrate() error {
 	if version > storeSchemaVersion {
 		return fmt.Errorf("%w: %d", ErrUnsupportedStore, version)
 	}
+	if version == 1 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin store migration: %w", err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`ALTER TABLE turns ADD COLUMN inverse_payload BLOB NOT NULL DEFAULT '{}'`); err != nil {
+			return fmt.Errorf("migrate turn history: %w", err)
+		}
+		if _, err := tx.Exec(`CREATE TABLE history (
+			project_id TEXT NOT NULL,
+			turn_id TEXT NOT NULL,
+			turn_payload BLOB NOT NULL,
+			inverse_payload BLOB NOT NULL,
+			stack TEXT NOT NULL CHECK (stack IN ('undo','redo')),
+			stack_order INTEGER NOT NULL,
+			PRIMARY KEY (project_id, turn_id),
+			FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+		)`); err != nil {
+			return fmt.Errorf("migrate history table: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
+			return fmt.Errorf("migrate store version: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit store migration: %w", err)
+		}
+		return nil
+	}
 	if version == storeSchemaVersion {
 		return nil
 	}
@@ -162,10 +205,21 @@ func (s *Store) migrate() error {
 			result_revision INTEGER NOT NULL CHECK (result_revision = base_revision + 1),
 			result_snapshot_id TEXT NOT NULL,
 			payload BLOB NOT NULL,
+			inverse_payload BLOB NOT NULL,
 			PRIMARY KEY (project_id, turn_id),
 			UNIQUE (project_id, result_revision),
 			FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE,
 			FOREIGN KEY (project_id, result_snapshot_id) REFERENCES snapshots(project_id, snapshot_id)
+		)`,
+		`CREATE TABLE history (
+			project_id TEXT NOT NULL,
+			turn_id TEXT NOT NULL,
+			turn_payload BLOB NOT NULL,
+			inverse_payload BLOB NOT NULL,
+			stack TEXT NOT NULL CHECK (stack IN ('undo','redo')),
+			stack_order INTEGER NOT NULL,
+			PRIMARY KEY (project_id, turn_id),
+			FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 		)`,
 		`CREATE TABLE jobs (
 			project_id TEXT NOT NULL,
@@ -181,7 +235,7 @@ func (s *Store) migrate() error {
 			UNIQUE (project_id, kind, logical_key),
 			FOREIGN KEY (project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 		)`,
-		"PRAGMA user_version = 1",
+		"PRAGMA user_version = 2",
 	} {
 		if _, err := tx.Exec(statement); err != nil {
 			return fmt.Errorf("migrate store: %w", err)
@@ -224,6 +278,9 @@ func (s *Store) loadManifest(ctx context.Context) error {
 		var schemaVersion int
 		if err := s.db.QueryRowContext(ctx, `SELECT project_id, schema_version FROM projects LIMIT 1`).Scan(&projectID, &schemaVersion); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
+				// A manifest without a committed project can only be left by a
+				// crash during project creation. Remove it so Create can recover.
+				_ = os.Remove(filepath.Join(s.dir, "manifest.json"))
 				return ErrProjectNotFound
 			}
 			return fmt.Errorf("read manifest project: %w", err)
@@ -297,6 +354,28 @@ func (s *Store) Create(ctx context.Context, projectID string, state domain.State
 	if err := domain.ValidateState(state); err != nil {
 		return Project{}, err
 	}
+
+	// A previous Create may have committed SQLite and failed while publishing
+	// the sidecar manifest. Recover that durable project before attempting a
+	// second INSERT. Open performs the same recovery after a process restart.
+	var existingID string
+	err := s.db.QueryRowContext(ctx, `SELECT project_id FROM projects LIMIT 1`).Scan(&existingID)
+	if err == nil {
+		if existingID != projectID {
+			return Project{}, ErrProjectExists
+		}
+		if _, statErr := os.Stat(filepath.Join(s.dir, "manifest.json")); errors.Is(statErr, os.ErrNotExist) {
+			if err := s.writeManifest(manifest{FormatVersion: manifestVersion, ProjectID: projectID, SnapshotSchema: state.SchemaVersion}); err != nil {
+				return Project{}, err
+			}
+		}
+		s.projectID = projectID
+		return s.Load(ctx, projectID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Project{}, fmt.Errorf("check existing project: %w", err)
+	}
+
 	payload, err := domain.MarshalSnapshot(state)
 	if err != nil {
 		return Project{}, err
@@ -319,6 +398,8 @@ func (s *Store) Create(ctx context.Context, projectID string, state domain.State
 	if err := tx.Commit(); err != nil {
 		return Project{}, fmt.Errorf("commit project creation: %w", err)
 	}
+	// The database is authoritative. If this publication fails, a later Open
+	// or Create can reconstruct the manifest from the committed project row.
 	if err := s.writeManifest(manifest{FormatVersion: manifestVersion, ProjectID: projectID, SnapshotSchema: state.SchemaVersion}); err != nil {
 		return Project{}, err
 	}
@@ -334,6 +415,18 @@ func (s *Store) Load(ctx context.Context, projectID string) (Project, error) {
 }
 
 func (s *Store) ApplyTurn(ctx context.Context, turn domain.Turn) (CommitResult, error) {
+	return s.applyTurn(ctx, turn, "", "", "")
+}
+
+// ApplyHistoryTurn applies an inverse turn and moves its durable entry.
+func (s *Store) ApplyHistoryTurn(ctx context.Context, turn domain.Turn, entryID, fromStack, toStack string) (CommitResult, error) {
+	if (fromStack != "undo" && fromStack != "redo") || (toStack != "undo" && toStack != "redo") {
+		return CommitResult{}, errors.New("invalid history stack")
+	}
+	return s.applyTurn(ctx, turn, entryID, fromStack, toStack)
+}
+
+func (s *Store) applyTurn(ctx context.Context, turn domain.Turn, historyID, fromStack, toStack string) (CommitResult, error) {
 	if s.projectID == "" || turn.ProjectID != s.projectID {
 		return CommitResult{}, ErrProjectNotFound
 	}
@@ -347,11 +440,11 @@ func (s *Store) ApplyTurn(ctx context.Context, turn domain.Turn) (CommitResult, 
 		return CommitResult{}, fmt.Errorf("begin turn: %w", err)
 	}
 	defer tx.Rollback()
-
 	var existingDigest string
 	var existingRevision uint64
 	var existingSnapshot string
-	err = tx.QueryRowContext(ctx, `SELECT request_digest, result_revision, result_snapshot_id FROM turns WHERE project_id = ? AND turn_id = ?`, turn.ProjectID, turn.ID).Scan(&existingDigest, &existingRevision, &existingSnapshot)
+	var existingInverse []byte
+	err = tx.QueryRowContext(ctx, `SELECT request_digest, result_revision, result_snapshot_id, inverse_payload FROM turns WHERE project_id = ? AND turn_id = ?`, turn.ProjectID, turn.ID).Scan(&existingDigest, &existingRevision, &existingSnapshot, &existingInverse)
 	if err == nil {
 		if existingDigest != requestDigest {
 			return CommitResult{}, ErrTurnConflict
@@ -360,15 +453,18 @@ func (s *Store) ApplyTurn(ctx context.Context, turn domain.Turn) (CommitResult, 
 		if loadErr != nil {
 			return CommitResult{}, loadErr
 		}
+		var inverse domain.Turn
+		if len(existingInverse) > 2 {
+			_ = json.Unmarshal(existingInverse, &inverse)
+		}
 		if err := tx.Commit(); err != nil {
 			return CommitResult{}, fmt.Errorf("commit duplicate turn read: %w", err)
 		}
-		return CommitResult{Project: project, Duplicate: true}, nil
+		return CommitResult{Project: project, Duplicate: true, Inverse: inverse}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return CommitResult{}, fmt.Errorf("read existing turn: %w", err)
 	}
-
 	current, err := s.load(ctx, tx, turn.ProjectID)
 	if err != nil {
 		return CommitResult{}, err
@@ -381,7 +477,7 @@ func (s *Store) ApplyTurn(ctx context.Context, turn domain.Turn) (CommitResult, 
 		return CommitResult{}, err
 	}
 	revisioned.Revision = current.Revision
-	next, _, err := domain.ApplyRevisionTurn(revisioned, turn)
+	next, inverse, err := domain.ApplyRevisionTurn(revisioned, turn)
 	if err != nil {
 		return CommitResult{}, err
 	}
@@ -393,12 +489,35 @@ func (s *Store) ApplyTurn(ctx context.Context, turn domain.Turn) (CommitResult, 
 	if err != nil {
 		return CommitResult{}, err
 	}
+	inversePayload, err := json.Marshal(inverse)
+	if err != nil {
+		return CommitResult{}, fmt.Errorf("marshal inverse turn: %w", err)
+	}
 	resultSnapshot := snapshotID(next.Revision)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO snapshots(project_id, snapshot_id, schema_version, revision, payload, digest) VALUES (?, ?, ?, ?, ?, ?)`, turn.ProjectID, resultSnapshot, next.State.SchemaVersion, next.Revision, payload, digest(payload)); err != nil {
 		return CommitResult{}, fmt.Errorf("insert turn snapshot: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO turns(project_id, turn_id, request_digest, base_revision, result_revision, result_snapshot_id, payload) VALUES (?, ?, ?, ?, ?, ?, ?)`, turn.ProjectID, turn.ID, requestDigest, turn.BaseRevision, next.Revision, resultSnapshot, requestPayload); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO turns(project_id, turn_id, request_digest, base_revision, result_revision, result_snapshot_id, payload, inverse_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, turn.ProjectID, turn.ID, requestDigest, turn.BaseRevision, next.Revision, resultSnapshot, requestPayload, inversePayload); err != nil {
 		return CommitResult{}, fmt.Errorf("insert turn: %w", err)
+	}
+	if historyID == "" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM history WHERE project_id = ? AND stack = 'redo'`, turn.ProjectID); err != nil {
+			return CommitResult{}, fmt.Errorf("clear redo history: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO history(project_id, turn_id, turn_payload, inverse_payload, stack, stack_order) VALUES (?, ?, ?, ?, 'undo', ?)`, turn.ProjectID, turn.ID, requestPayload, inversePayload, next.Revision); err != nil {
+			return CommitResult{}, fmt.Errorf("insert undo history: %w", err)
+		}
+	} else {
+		var stack string
+		if err := tx.QueryRowContext(ctx, `SELECT stack FROM history WHERE project_id = ? AND turn_id = ?`, turn.ProjectID, historyID).Scan(&stack); err != nil {
+			return CommitResult{}, fmt.Errorf("read history entry: %w", err)
+		}
+		if stack != fromStack {
+			return CommitResult{}, errors.New("history entry is no longer available")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE history SET turn_payload = ?, inverse_payload = ?, stack = ?, stack_order = ? WHERE project_id = ? AND turn_id = ?`, inversePayload, requestPayload, toStack, next.Revision, turn.ProjectID, historyID); err != nil {
+			return CommitResult{}, fmt.Errorf("move history entry: %w", err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE projects SET revision = ?, snapshot_id = ? WHERE project_id = ? AND revision = ?`, next.Revision, resultSnapshot, turn.ProjectID, current.Revision); err != nil {
 		return CommitResult{}, fmt.Errorf("update project pointer: %w", err)
@@ -406,8 +525,56 @@ func (s *Store) ApplyTurn(ctx context.Context, turn domain.Turn) (CommitResult, 
 	if err := tx.Commit(); err != nil {
 		return CommitResult{}, fmt.Errorf("commit turn: %w", err)
 	}
-	nextProject := Project{ProjectID: turn.ProjectID, Revision: next.Revision, SnapshotID: resultSnapshot, State: next.State}
-	return CommitResult{Project: nextProject}, nil
+	return CommitResult{Project: Project{ProjectID: turn.ProjectID, Revision: next.Revision, SnapshotID: resultSnapshot, State: next.State}, Inverse: inverse}, nil
+}
+
+// LoadHistory returns durable stacks with the newest entry first.
+func (s *Store) LoadHistory(ctx context.Context, projectID string) (HistorySnapshot, error) {
+	if s.projectID == "" || projectID != s.projectID {
+		return HistorySnapshot{}, ErrProjectNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT turn_id, turn_payload, inverse_payload, stack FROM history WHERE project_id = ? ORDER BY stack_order DESC`, projectID)
+	if err != nil {
+		return HistorySnapshot{}, fmt.Errorf("load history: %w", err)
+	}
+	defer rows.Close()
+	result := HistorySnapshot{}
+	for rows.Next() {
+		var entryID string
+		var turnPayload, inversePayload []byte
+		var stack string
+		if err := rows.Scan(&entryID, &turnPayload, &inversePayload, &stack); err != nil {
+			return HistorySnapshot{}, fmt.Errorf("scan history: %w", err)
+		}
+		var turn, inverse domain.Turn
+		if err := json.Unmarshal(turnPayload, &turn); err != nil {
+			return HistorySnapshot{}, fmt.Errorf("decode history turn: %w", err)
+		}
+		if err := json.Unmarshal(inversePayload, &inverse); err != nil {
+			return HistorySnapshot{}, fmt.Errorf("decode history inverse: %w", err)
+		}
+		entry := HistoryEntry{EntryID: entryID, Turn: turn, Inverse: inverse}
+		if stack == "undo" {
+			result.Undo = append(result.Undo, entry)
+		} else {
+			result.Redo = append(result.Redo, entry)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return HistorySnapshot{}, fmt.Errorf("read history: %w", err)
+	}
+	return result, nil
+}
+
+func (s *Store) ClearHistory(ctx context.Context, projectID string) error {
+	if s.projectID == "" || projectID != s.projectID {
+		return ErrProjectNotFound
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM history WHERE project_id = ?`, projectID)
+	if err != nil {
+		return fmt.Errorf("clear history: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) load(ctx context.Context, querier interface {

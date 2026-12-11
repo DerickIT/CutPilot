@@ -30,6 +30,11 @@ func main() {
 		Services: []application.Service{
 			application.NewService(service),
 		},
+		OnShutdown: func() {
+			if err := service.ServiceShutdown(); err != nil {
+				log.Printf("close CutPilot project: %v", err)
+			}
+		},
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		Mac:    application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
