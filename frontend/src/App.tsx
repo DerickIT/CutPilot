@@ -31,6 +31,11 @@ function formatTime(us: number) {
   return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`
 }
 
+function formatTransportError(error: { readonly code?: string; readonly message?: string; readonly path?: string; readonly hint?: string } | undefined, fallback: string) {
+  if (!error) return fallback
+  return [error.code, error.message, error.path, error.hint].filter(Boolean).join(' · ') || fallback
+}
+
 export interface AppProps {
   readonly transport?: Transport
 }
@@ -124,7 +129,7 @@ function App({ transport }: AppProps) {
           setPreviewFrameError('')
         } else {
           setPreviewFrame(null)
-          setPreviewFrameError(response.error?.message ?? '当前 revision 暂无可用预览帧。')
+          setPreviewFrameError(formatTransportError(response.error, '当前 revision 暂无可用预览帧。'))
         }
       }).catch((error: unknown) => {
         if (requestId !== previewRequest.current) return
@@ -171,7 +176,7 @@ function App({ transport }: AppProps) {
     const updated = next.items.find((candidate) => candidate.id === item.id)
     if (!updated || (updated.startUs === item.startUs && updated.endUs === item.endUs)) return
     const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:overlay.update:${item.id}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'overlay.update', overlay: { id: item.id, template_id: item.sourceId ?? item.id, lane: item.lane, start_us: updated.startUs.toString(), duration_us: (updated.endUs - updated.startUs).toString(), ...(updated.wordAnchorId ? { anchor: { word_id: updated.wordAnchorId, offset_us: '0' } } : {}) } }] } })
-    if (!response.ok) { setNotice({ tone: 'error', text: response.error?.message ?? '时间线修改提交失败。' }); return }
+    if (!response.ok) { setNotice({ tone: 'error', text: formatTransportError(response.error, '时间线修改提交失败。') }); return }
     try { const refreshed = await loadProjectProjection(activeTransport); setProjection(refreshed); setTimelineState(refreshed.editorState); setNotice({ tone: 'success', text: `${historyLabel ?? '时间线修改'}已保存。` }) } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '项目刷新失败。' }) }
   }
 
@@ -251,7 +256,7 @@ function App({ transport }: AppProps) {
       }
       const response = await activeTransport.dispatchTurn({ turn })
       if (!response.ok) {
-        setNotice({ tone: 'error', text: response.error?.message ?? '转写修改提交失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(response.error, '转写修改提交失败。') })
         return
       }
       const refreshed = await loadProjectProjection(activeTransport)
@@ -281,7 +286,7 @@ function App({ transport }: AppProps) {
         },
       })
       if (!response.ok) {
-        setNotice({ tone: 'error', text: response.error?.message ?? '删除并拼接失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(response.error, '删除并拼接失败。') })
         return
       }
       const refreshed = await loadProjectProjection(activeTransport)
@@ -314,7 +319,7 @@ function App({ transport }: AppProps) {
     setIsCuttingWord(true)
     try {
       const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:clip.ripple_delete_range:${startUs}:${endUs}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'clip.ripple_delete_range', source: { start_us: startUs.toString(), end_us: endUs.toString() } }] } })
-      if (!response.ok) throw new Error(response.error?.message ?? '删除并拼接失败。')
+      if (!response.ok) throw new Error(formatTransportError(response.error, '删除并拼接失败。'))
       const refreshed = await refreshProject()
       setSelectedWordId(refreshed.words[0]?.id ?? '')
       setWordDraft(refreshed.words[0]?.text ?? '')
@@ -339,7 +344,7 @@ function App({ transport }: AppProps) {
   const loadHistory = async () => {
     if (transport === undefined || !activeTransport.history) return
     const response = await activeTransport.history({ projectId: projection.projectId })
-    if (!response.ok || !response.data) throw new Error(response.error?.message ?? '历史读取失败。')
+    if (!response.ok || !response.data) throw new Error(formatTransportError(response.error, '历史读取失败。'))
     setHistory(response.data.undo.map((entry) => entry.id))
     setFuture(response.data.redo.map((entry) => entry.id))
   }
@@ -359,7 +364,7 @@ function App({ transport }: AppProps) {
     try {
       if (!activeTransport.applyHistory) throw new Error('当前 transport 未提供撤销能力。')
       const response = await activeTransport.applyHistory({ projectId: projection.projectId, direction: 'undo' })
-      if (!response.ok) throw new Error(response.error?.message ?? '撤销失败。')
+      if (!response.ok) throw new Error(formatTransportError(response.error, '撤销失败。'))
       await refreshProject()
       await loadHistory()
       setNotice({ tone: 'success', text: '已提交撤销 Turn。' })
@@ -382,7 +387,7 @@ function App({ transport }: AppProps) {
     try {
       if (!activeTransport.applyHistory) throw new Error('当前 transport 未提供重做能力。')
       const response = await activeTransport.applyHistory({ projectId: projection.projectId, direction: 'redo' })
-      if (!response.ok) throw new Error(response.error?.message ?? '重做失败。')
+      if (!response.ok) throw new Error(formatTransportError(response.error, '重做失败。'))
       await refreshProject()
       await loadHistory()
       setNotice({ tone: 'success', text: '已提交重做 Turn。' })
@@ -434,7 +439,7 @@ function App({ transport }: AppProps) {
       if (!response.ok || !response.data) {
         setExportStatus('failed')
         setExportRetryAvailable(false)
-        setNotice({ tone: 'error', text: response.error?.message ?? '导出任务创建失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(response.error, '导出任务创建失败。') })
         return
       }
       const { job, outputPath } = response.data
@@ -488,7 +493,7 @@ function App({ transport }: AppProps) {
       if (!response.ok || !response.data) {
         setExportStatus('failed')
         setExportRetryAvailable(true)
-        setNotice({ tone: 'error', text: response.error?.message ?? '导出重试失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(response.error, '导出重试失败。') })
         return
       }
       setNotice({ tone: 'info', text: '导出任务已重新排队。' })
@@ -541,7 +546,7 @@ function App({ transport }: AppProps) {
     try {
       const response = await activeTransport.cancelJob({ projectId: projection.projectId, id: jobId })
       if (!response.ok || !response.data) {
-        setNotice({ tone: 'error', text: response.error?.message ?? '取消导出失败，任务仍在运行。' })
+        setNotice({ tone: 'error', text: formatTransportError(response.error, '取消导出失败，任务仍在运行。') })
         return
       }
       setExportProgress(response.data.progress)
@@ -600,7 +605,7 @@ function App({ transport }: AppProps) {
         },
       })
       if (!response.ok) {
-        setNotice({ tone: 'error', text: response.error?.message ?? '模板提交失败。' })
+        setNotice({ tone: 'error', text: formatTransportError(response.error, '模板提交失败。') })
         return
       }
       try {
