@@ -175,9 +175,10 @@ function templateCardsFromDescriptors(descriptors: readonly TemplateDescriptor[]
   }))
 }
 
-function successful<T>(response: { readonly ok: boolean; readonly data?: T; readonly error?: { readonly message: string } }, label: string): T {
+function successful<T>(response: { readonly ok: boolean; readonly data?: T; readonly error?: { readonly code?: string; readonly message: string } }, label: string): T {
   if (!response.ok || response.data === undefined) {
-    throw new Error(response.error?.message ?? `${label} unavailable`)
+    const detail = response.error ? [response.error.code, response.error.message].filter(Boolean).join(' · ') : `${label} unavailable`
+    throw new Error(detail)
   }
   return response.data
 }

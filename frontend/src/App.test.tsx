@@ -22,7 +22,7 @@ describe('fixture editor workflow', () => {
   it('shows a visible transport projection load error', async () => {
     const transport = { projectSummary: async () => ({ ok: false as const, error: { code: 'unavailable', message: 'Wails facade unavailable' } }) } as unknown as Transport
     render(<App transport={transport} />)
-    expect(await screen.findByText('Wails facade unavailable')).toBeVisible()
+    expect(await screen.findByText('unavailable · Wails facade unavailable')).toBeVisible()
     expect(screen.getAllByText('TRANSPORT / ERROR')[0]).toBeVisible()
   })
 
@@ -69,6 +69,36 @@ describe('fixture editor workflow', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('media_unavailable · media probe failed (executable_not_found) · D:/素材/课程.mp4')
     await user.click(screen.getByRole('button', { name: '重试导入 →' }))
     expect(attempts).toBe(2)
+  })
+
+  it('does not repeat import when projection refresh fails after a successful import', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    let summaryCalls = 0
+    let importCalls = 0
+    const transport: Transport = {
+      ...fixtureTransport,
+      projectSummary: async () => {
+        summaryCalls += 1
+        if (summaryCalls === 2) return { ok: false, error: { code: 'projection_unavailable', message: 'projection refresh failed' } }
+        return fixtureTransport.projectSummary()
+      },
+      selectMediaFile: async () => ({ ok: true, data: { path: 'video.mp4' } }),
+      selectTranscriptFile: async () => ({ ok: true, data: { path: 'transcript.json' } }),
+      importProjectFiles: async () => {
+        importCalls += 1
+        return { ok: true, data: { projectId: 'fixture-project', revision: 2n, assetId: 'asset-1', durationUs: 10_000_000n, wordCount: 1 } }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '浏览视频' }))
+    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
+    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('导入已完成，但项目刷新失败：projection_unavailable · projection refresh failed')
+    expect(screen.getByRole('button', { name: '重试刷新 →' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '重试刷新 →' }))
+    expect(importCalls).toBe(1)
+    expect(await screen.findByText('TRANSPORT / PROJECTION')).toBeVisible()
   })
 
   it('shows transport exceptions from import', async () => {

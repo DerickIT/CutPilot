@@ -858,6 +858,7 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
   const [started, setStarted] = useState(false)
   const [failed, setFailed] = useState(false)
   const [importError, setImportError] = useState('')
+  const [retryAction, setRetryAction] = useState<'import' | 'refresh'>('import')
   const [cancelled, setCancelled] = useState(false)
   const [videoPath, setVideoPath] = useState('')
   const [transcriptPath, setTranscriptPath] = useState('')
@@ -886,6 +887,7 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
     setCancelled(true)
     setFailed(false)
     setImportError('')
+    setRetryAction('import')
     setStarted(false)
     setProgress(0)
   }
@@ -900,7 +902,7 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
       if (!transport.selectMediaFile) { setImportError('fixture_only · 当前 transport 不支持选择本地视频。'); setFailed(true); setStarted(true); setProgress(0); return }
       const response = await transport.selectMediaFile()
       if (generation !== videoSelectionGeneration.current) return
-      if (response.ok && response.data) { setVideoPath(response.data.path); setCancelled(false); setFailed(false); setImportError(''); setStarted(true); setProgress(35) }
+      if (response.ok && response.data) { setVideoPath(response.data.path); setCancelled(false); setFailed(false); setImportError(''); setRetryAction('import'); setStarted(true); setProgress(35) }
       else if (response.error?.code !== 'selection_cancelled') { setImportError(describeImportError(response.error)); setFailed(true); setStarted(true); setProgress(0) }
     } catch (error: unknown) {
       if (generation !== videoSelectionGeneration.current) return
@@ -914,7 +916,7 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
       if (!transport.selectTranscriptFile) { setImportError('fixture_only · 当前 transport 不支持选择 timed JSON。'); setFailed(true); setStarted(true); setProgress(0); return }
       const response = await transport.selectTranscriptFile()
       if (generation !== transcriptSelectionGeneration.current) return
-      if (response.ok && response.data) { setTranscriptPath(response.data.path); setImportError(''); setFailed(false); setStarted(true) }
+      if (response.ok && response.data) { setTranscriptPath(response.data.path); setImportError(''); setRetryAction('import'); setFailed(false); setStarted(true) }
       else if (response.error?.code !== 'selection_cancelled') { setImportError(describeImportError(response.error)); setFailed(true); setStarted(true); setProgress(0) }
     } catch (error: unknown) {
       if (generation !== transcriptSelectionGeneration.current) return
@@ -929,14 +931,22 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
     }
     if (!videoPath || !transcriptPath || isImporting) return
     const generation = ++importGeneration.current
-    setIsImporting(true); setStarted(true); setFailed(false); setImportError(''); setCancelled(false); setProgress(50)
+    setIsImporting(true); setStarted(true); setFailed(false); setImportError(''); setRetryAction('import'); setCancelled(false); setProgress(50)
     try {
       if (!transport.importProjectFiles) { setImportError('fixture_only · 当前 transport 不支持本地项目导入。'); setFailed(true); setProgress(0); return }
       const response = await transport.importProjectFiles({ projectId, videoPath, transcriptPath })
       if (generation !== importGeneration.current) return
       if (!response.ok) { setImportError(describeImportError(response.error)); setFailed(true); setProgress(0); return }
       setProgress(100)
-      await onImported()
+      try {
+        await onImported()
+      } catch (error: unknown) {
+        if (generation !== importGeneration.current) return
+        setRetryAction('refresh')
+        setImportError(`导入已完成，但项目刷新失败：${describeImportError(error instanceof Error ? error : null)}`)
+        setFailed(true)
+        return
+      }
       if (generation !== importGeneration.current) return
       onClose()
       window.setTimeout(() => triggerRef.current?.focus(), 0)
@@ -966,7 +976,7 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
   }, [])
   const displayName = videoPath.split(/[\\/]/).pop() || (transport ? '尚未选择视频' : 'talking-head.mp4')
   const canStart = transport ? Boolean(videoPath && transcriptPath) && !isImporting : started && progress >= 100 && !failed
-  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>选择视频和 timed JSON 转写</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => void selectVideo()}>{transport ? '浏览视频' : '浏览文件'}</button>{transport && <button className="secondary-button" onClick={() => void selectTranscript()}>浏览转写 JSON</button>}{!transport && <button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button>}</div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>{displayName}</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy" role="alert">{importError || '导入失败：无法读取本地媒体或转写。'}</p><button className="text-button" onClick={() => void startImport()}>重试导入 →</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small><button className="text-button" onClick={cancelImport}>取消读取</button></>}</div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={!canStart} onClick={() => void (transport ? startImport() : (() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) })())}>{transport ? '开始导入 →' : '开始编辑 →'}</button></div></div></div>
+  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>选择视频和 timed JSON 转写</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => void selectVideo()}>{transport ? '浏览视频' : '浏览文件'}</button>{transport && <button className="secondary-button" onClick={() => void selectTranscript()}>浏览转写 JSON</button>}{!transport && <button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button>}</div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>{displayName}</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy" role="alert">{importError || '导入失败：无法读取本地媒体或转写。'}</p><button className="text-button" onClick={() => void (retryAction === 'refresh' ? onImported().then(onClose).catch((error: unknown) => setImportError(`项目刷新失败：${describeImportError(error instanceof Error ? error : null)}`)) : startImport())}>{retryAction === 'refresh' ? '重试刷新 →' : '重试导入 →'}</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small><button className="text-button" onClick={cancelImport}>取消读取</button></>}</div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={!canStart} onClick={() => void (transport ? startImport() : (() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) })())}>{transport ? '开始导入 →' : '开始编辑 →'}</button></div></div></div>
 }
 
 export default App
