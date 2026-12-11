@@ -19,6 +19,22 @@ describe('fixture editor workflow', () => {
     expect(screen.getByText('视觉建议')).toBeVisible()
   })
 
+  it('does not show fixture transcript while the real transport is loading', async () => {
+    let resolveSummary: ((response: Awaited<ReturnType<Transport['projectSummary']>>) => void) | undefined
+    const pendingSummary = new Promise<Awaited<ReturnType<Transport['projectSummary']>>>((resolve) => { resolveSummary = resolve })
+    const transport = {
+      projectSummary: () => pendingSummary,
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+    } as unknown as Transport
+    render(<App transport={transport} />)
+    expect(screen.queryByRole('button', { name: '选择转写词 大' })).not.toBeInTheDocument()
+    expect(screen.getByText('正在从 transport 加载项目 projection…')).toBeVisible()
+    resolveSummary?.({ ok: true, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
+  })
+
   it('shows a visible transport projection load error', async () => {
     const transport = { projectSummary: async () => ({ ok: false as const, error: { code: 'unavailable', message: 'Wails facade unavailable' } }) } as unknown as Transport
     render(<App transport={transport} />)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import CleanupReview, { type CleanupDecision } from './CleanupReview'
 import { editorReducer, type EditorAction, type EditorState } from './model'
-import { createFixtureProjection, loadProjectProjection, type CitationItem, type KnowledgeItem, type ProjectProjection, type VisualProposal } from './project'
+import { createEmptyProjection, createFixtureProjection, loadProjectProjection, type CitationItem, type KnowledgeItem, type ProjectProjection, type VisualProposal } from './project'
 import { createTransport, type Transport, type WireTurn } from './transport'
 import './styles.css'
 
@@ -37,21 +37,23 @@ export interface AppProps {
 
 function App({ transport }: AppProps) {
   const fixtureProjection = useMemo(() => createFixtureProjection(), [])
+  const emptyProjection = useMemo(() => createEmptyProjection(), [])
   const activeTransport = useMemo(() => transport ?? createTransport(), [transport])
-  const [projection, setProjection] = useState<ProjectProjection>(fixtureProjection)
+  const [projection, setProjection] = useState<ProjectProjection>(transport === undefined ? fixtureProjection : emptyProjection)
   const [loadState, setLoadState] = useState<'fixture' | 'loading' | 'ready' | 'error'>(transport === undefined ? 'fixture' : 'loading')
   const [step, setStep] = useState<Step>('import')
   const [activeTab, setActiveTab] = useState<'transcript' | 'scenes'>('transcript')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('assistant')
-  const [timelineState, setTimelineState] = useState<EditorState>(fixtureProjection.editorState)
-  const [selectedWordId, setSelectedWordId] = useState('w_00001')
-  const [selectedOverlayId, setSelectedOverlayId] = useState('')
-  const [wordDraft, setWordDraft] = useState('')
+  const initialProjection = transport === undefined ? fixtureProjection : emptyProjection
+  const [timelineState, setTimelineState] = useState<EditorState>(initialProjection.editorState)
+  const [selectedWordId, setSelectedWordId] = useState(initialProjection.words[0]?.id ?? '')
+  const [selectedOverlayId, setSelectedOverlayId] = useState(initialProjection.items.find((item) => item.lane === 'overlay')?.id ?? '')
+  const [wordDraft, setWordDraft] = useState(initialProjection.words[0]?.text ?? '')
   const [isSavingWord, setIsSavingWord] = useState(false)
   const [isCuttingWord, setIsCuttingWord] = useState(false)
   const [sourceRangeStart, setSourceRangeStart] = useState('')
   const [sourceRangeEnd, setSourceRangeEnd] = useState('')
-  const [selectedTemplate, setSelectedTemplate] = useState(fixtureProjection.templates[0]?.id ?? '')
+  const [selectedTemplate, setSelectedTemplate] = useState(initialProjection.templates[0]?.id ?? '')
   const [templateFilter, setTemplateFilter] = useState('全部')
   const [quality, setQuality] = useState('流畅 · 720p')
   const [showImport, setShowImport] = useState(true)
@@ -713,7 +715,7 @@ function App({ transport }: AppProps) {
 
         <section className="center-stage">
           <div className="stage-toolbar">
-            <div className="stage-location"><span className="breadcrumb-muted">项目 / </span>{projection.title} <span className="save-state">· {loadState === 'error' ? '加载失败' : loadState === 'loading' ? '加载中' : '已保存'}</span></div>
+            <div className="stage-location"><span className="breadcrumb-muted">项目 / </span>{projection.title} <span className="save-state">· {loadState === 'error' ? '加载失败' : loadState === 'loading' ? '加载中' : loadState === 'ready' ? '已保存' : '本地演示'}</span></div>
             <div className="stage-tools"><button className="tool-button" onClick={() => busyAction('已切换安全区参考线。')}>▧ <span>安全区</span></button><button className="tool-button" onClick={() => busyAction('画布设置将在正式 transport 接入后保存。')}>⚙</button></div>
           </div>
           <div className="preview-card">

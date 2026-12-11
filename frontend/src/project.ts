@@ -217,6 +217,31 @@ function buildProjection(input: {
   }
 }
 
+export function createEmptyProjection(projectId = 'fixture-project'): ProjectProjection {
+  const durationUs = 1_000_000n
+  const words: readonly EditorTranscriptWord[] = []
+  const items: readonly TimelineItem[] = []
+  const proposals: readonly CleanupProposal[] = []
+  return {
+    projectId,
+    revision: 0n,
+    title: DEFAULT_PROJECT_TITLE,
+    durationUs,
+    language: fixtureMeta.language,
+    aspectRatio: fixtureMeta.aspectRatio,
+    assetName: '尚未导入视频',
+    sourceRanges: new Map(),
+    words,
+    items,
+    proposals,
+    templates: [],
+    knowledge: [],
+    citations: [],
+    visualProposals: [],
+    editorState: createEditorState({ durationUs, items, words, proposals }),
+  }
+}
+
 export function createFixtureProjection(): ProjectProjection {
   const words = fixtureProject.words.map((word) => ({
     id: word.id,
