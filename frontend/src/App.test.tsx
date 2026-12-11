@@ -6,6 +6,15 @@ import { fixtureMeta, fixtureProject } from './fixture'
 import { createFixtureTransport, type Transport, type WireTurn } from './transport'
 
 describe('fixture editor workflow', () => {
+  it('routes workflow steps to the matching editor surface', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /03 场景/ }))
+    expect(screen.getByRole('tab', { name: /场景/ })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('button', { name: /02 转写/ }))
+    expect(screen.getByRole('tab', { name: /转写/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('shows knowledge and citation review surfaces', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -17,6 +26,22 @@ describe('fixture editor workflow', () => {
     expect(screen.getByText('需复核')).toBeVisible()
     await user.click(screen.getByRole('tab', { name: '助手' }))
     expect(screen.getByText('视觉建议')).toBeVisible()
+  })
+
+  it('shows real project status instead of fixture inspector content', async () => {
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+    } as unknown as Transport
+    render(<App transport={transport} />)
+    expect(await screen.findByText('当前项目还没有媒体，请先从导入向导选择视频和 timed JSON。')).toBeVisible()
+    expect(screen.queryByText('知识点')).not.toBeInTheDocument()
+    expect(screen.queryByText('引用状态')).not.toBeInTheDocument()
+    expect(screen.getByText('尚未导入转写。请点击顶部“导入”选择 timed JSON。')).toBeVisible()
   })
 
   it('does not show fixture transcript while the real transport is loading', async () => {
