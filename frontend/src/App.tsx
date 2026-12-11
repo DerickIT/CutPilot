@@ -655,6 +655,16 @@ function App({ transport }: AppProps) {
     }, 650)
   }
 
+  const handleStepChange = (nextStep: Step) => {
+    setStep(nextStep)
+    if (nextStep === 'import') {
+      setShowImport(true)
+      return
+    }
+    if (nextStep === 'transcript') setActiveTab('transcript')
+    if (nextStep === 'scenes') setActiveTab('scenes')
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -664,7 +674,7 @@ function App({ transport }: AppProps) {
         </div>
         <nav className="stepper" aria-label="编辑流程">
           {steps.map((item, index) => (
-            <button className={`step ${step === item.id ? 'is-active' : ''} ${index < steps.findIndex((s) => s.id === step) ? 'is-done' : ''}`} key={item.id} onClick={() => setStep(item.id)}>
+            <button className={`step ${step === item.id ? 'is-active' : ''} ${index < steps.findIndex((s) => s.id === step) ? 'is-done' : ''}`} key={item.id} onClick={() => handleStepChange(item.id)}>
               <span className="step-number">{item.eyebrow}</span>{item.label}
             </button>
           ))}
