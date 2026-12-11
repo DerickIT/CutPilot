@@ -70,6 +70,73 @@ func TestImportProjectReplacesFixtureWithCleanSingleVideoState(t *testing.T) {
 		}
 	}
 }
+func TestImportProjectFilesReportsMissingTranscriptWithoutMutatingState(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	before := service.project.State.Clone()
+	response := service.ImportProjectFiles(importProjectFilesRequest{
+		ProjectID: "fixture-project", VideoPath: videoPath, TranscriptPath: t.TempDir() + string(os.PathSeparator) + "missing.json",
+	})
+	if response.OK || response.Error == nil || response.Error.Code != "transcript_unavailable" || response.Error.Path != "transcript_path" {
+		t.Fatalf("missing transcript response = %#v", response)
+	}
+	if service.project.Revision != 0 || !reflect.DeepEqual(service.project.State, before) {
+		t.Fatalf("missing transcript mutated project = revision %d state %#v", service.project.Revision, service.project.State)
+	}
+}
+
+func TestImportProjectRejectsStrictTranscriptWithoutMutatingState(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	before := service.project.State.Clone()
+	request := importRequest(videoPath)
+	request.TranscriptJSON = []byte(`{"words":[{"id":"w1","text":"第一句","start_us":100000,"end_us":400000}],"extra":true}`)
+	response := service.ImportProject(request)
+	if response.OK || response.Error == nil || response.Error.Code != "transcript_invalid" || response.Error.Path != "transcript_json" {
+		t.Fatalf("strict transcript response = %#v", response)
+	}
+	if service.project.Revision != 0 || !reflect.DeepEqual(service.project.State, before) {
+		t.Fatalf("invalid transcript mutated project = revision %d state %#v", service.project.Revision, service.project.State)
+	}
+}
+
+type staleImportProbeRunner struct {
+	started chan<- struct{}
+	release <-chan struct{}
+}
+
+func (r staleImportProbeRunner) Run(context.Context, string, []string) (media.ProcessResult, error) {
+	r.started <- struct{}{}
+	<-r.release
+	return importProbeRunner{}.Run(context.Background(), "", nil)
+}
+
+func TestImportProjectRejectsStaleRevisionWithoutReplacingEdits(t *testing.T) {
+	service, videoPath := testImportService(t, true)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	probe, err := media.NewProbeService(media.ProbeConfig{ExecutablePath: "test-probe", Runner: staleImportProbeRunner{started: started, release: release}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.probe = probe
+	result := make(chan importProjectEnvelope, 1)
+	go func() { result <- service.ImportProject(importRequest(videoPath)) }()
+	<-started
+	edited := service.DispatchTurn(dispatchTurnRequest{Turn: wireTurn{
+		ID: "asset-before-import", ProjectID: "fixture-project", BaseRevision: "0", Actor: "user",
+		Ops: []wireOp{{Kind: string(domain.OpAddAsset), Asset: &wireAsset{ID: "preserved", Role: "main", DurationUS: "1000000"}}},
+	}})
+	if !edited.OK {
+		t.Fatalf("edit response = %#v", edited)
+	}
+	close(release)
+	response := <-result
+	if response.OK || response.Error == nil || response.Error.Code != "stale_revision" {
+		t.Fatalf("stale import response = %#v", response)
+	}
+	if service.project.Revision != 1 || service.project.State.Assets["preserved"].ID != "preserved" {
+		t.Fatalf("stale import replaced edit: revision %d state %#v", service.project.Revision, service.project.State)
+	}
+}
 
 func TestDispatchTurnSupportsEditAndRippleWireSemantics(t *testing.T) {
 	service, videoPath := testImportService(t, false)

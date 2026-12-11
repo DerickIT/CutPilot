@@ -23,7 +23,7 @@ describe('fixture editor workflow', () => {
     const transport = { projectSummary: async () => ({ ok: false as const, error: { code: 'unavailable', message: 'Wails facade unavailable' } }) } as unknown as Transport
     render(<App transport={transport} />)
     expect(await screen.findByText('Wails facade unavailable')).toBeVisible()
-    expect(screen.getAllByText('FIXTURE / MOCK')[0]).toBeVisible()
+    expect(screen.getAllByText('TRANSPORT / ERROR')[0]).toBeVisible()
   })
 
   it('keeps transcript ranges inside the canonical fixture duration', () => {
@@ -47,6 +47,58 @@ describe('fixture editor workflow', () => {
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
     expect(screen.getAllByText('FIXTURE / MOCK')[0]).toBeVisible()
     expect(screen.getByText('本地优先，原始媒体不会自动上传。')).toBeVisible()
+  })
+
+  it('shows backend import error details and supports retry', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    let attempts = 0
+    const transport: Transport = {
+      ...fixtureTransport,
+      selectMediaFile: async () => ({ ok: true, data: { path: 'D:/素材/课程.mp4' } }),
+      selectTranscriptFile: async () => ({ ok: true, data: { path: 'D:/素材/转写.json' } }),
+      importProjectFiles: async () => {
+        attempts += 1
+        return { ok: false, error: { code: 'media_unavailable', message: 'media probe failed (executable_not_found)', path: 'D:/素材/课程.mp4' } }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '浏览视频' }))
+    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
+    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('media_unavailable · media probe failed (executable_not_found) · D:/素材/课程.mp4')
+    await user.click(screen.getByRole('button', { name: '重试导入 →' }))
+    expect(attempts).toBe(2)
+  })
+
+  it('shows transport exceptions from import', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    const transport: Transport = {
+      ...fixtureTransport,
+      selectMediaFile: async () => ({ ok: true, data: { path: 'video.mp4' } }),
+      selectTranscriptFile: async () => ({ ok: true, data: { path: 'transcript.json' } }),
+      importProjectFiles: async () => { throw new Error('Wails bridge disconnected') },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '浏览视频' }))
+    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
+    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wails bridge disconnected')
+  })
+
+  it('keeps the import dialog open and shows picker exceptions for retry', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    const transport: Transport = {
+      ...fixtureTransport,
+      selectMediaFile: async () => { throw new Error('file picker bridge disconnected') },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '浏览视频' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('file picker bridge disconnected')
+    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: '浏览视频' })).toBeEnabled()
   })
 
   it('seeks from transcript selection and can recover cleanup state', async () => {

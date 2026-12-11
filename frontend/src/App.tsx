@@ -39,7 +39,7 @@ function App({ transport }: AppProps) {
   const fixtureProjection = useMemo(() => createFixtureProjection(), [])
   const activeTransport = useMemo(() => transport ?? createTransport(), [transport])
   const [projection, setProjection] = useState<ProjectProjection>(fixtureProjection)
-  const [loadState, setLoadState] = useState<'fixture' | 'loading' | 'ready' | 'error'>('fixture')
+  const [loadState, setLoadState] = useState<'fixture' | 'loading' | 'ready' | 'error'>(transport === undefined ? 'fixture' : 'loading')
   const [step, setStep] = useState<Step>('import')
   const [activeTab, setActiveTab] = useState<'transcript' | 'scenes'>('transcript')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('assistant')
@@ -63,7 +63,7 @@ function App({ transport }: AppProps) {
   const [previewFrame, setPreviewFrame] = useState<string | null>(null)
   const [previewFrameError, setPreviewFrameError] = useState('')
   const [isBusy, setIsBusy] = useState(false)
-  const [notice, setNotice] = useState<Notice>({ tone: 'info', text: '本地 fixture 已加载，Wails transport 尚未连接。' })
+  const [notice, setNotice] = useState<Notice>({ tone: 'info', text: transport === undefined ? '本地 fixture 已加载，Wails transport 尚未连接。' : '正在从 transport 加载项目 projection…' })
 	const [history, setHistory] = useState<string[]>([])
 	const [future, setFuture] = useState<string[]>([])
 	const [historyBusy, setHistoryBusy] = useState(false)
@@ -672,7 +672,7 @@ function App({ transport }: AppProps) {
       <div className="notice-bar" role="status">
         <span className={`notice-icon ${notice.tone}`} aria-hidden="true">{notice.tone === 'error' ? '!' : notice.tone === 'success' ? '✓' : 'i'}</span>
         <span>{notice.text}</span>
-        <span className="fixture-tag">{loadState === 'ready' ? 'TRANSPORT / PROJECTION' : 'FIXTURE / MOCK'}</span>
+        <span className="fixture-tag">{transport === undefined ? 'FIXTURE / MOCK' : loadState === 'ready' ? 'TRANSPORT / PROJECTION' : loadState === 'loading' ? 'TRANSPORT / LOADING' : 'TRANSPORT / ERROR'}</span>
       </div>
 
       <main className="workspace">
@@ -857,22 +857,35 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
   const [progress, setProgress] = useState(0)
   const [started, setStarted] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [importError, setImportError] = useState('')
   const [cancelled, setCancelled] = useState(false)
   const [videoPath, setVideoPath] = useState('')
   const [transcriptPath, setTranscriptPath] = useState('')
   const [isImporting, setIsImporting] = useState(false)
   const importTimers = useRef<number[]>([])
   const importGeneration = useRef(0)
+  const videoSelectionGeneration = useRef(0)
+  const transcriptSelectionGeneration = useRef(0)
   const clearImportTimers = () => {
     importTimers.current.forEach((timer) => window.clearTimeout(timer))
     importTimers.current = []
   }
-  const closeDialog = () => { importGeneration.current += 1; clearImportTimers(); onCancel(); window.setTimeout(() => triggerRef.current?.focus(), 0) }
+  const closeDialog = () => { importGeneration.current += 1; videoSelectionGeneration.current += 1; transcriptSelectionGeneration.current += 1; clearImportTimers(); onCancel(); window.setTimeout(() => triggerRef.current?.focus(), 0) }
+  const describeImportError = (error: { readonly code?: string; readonly message?: string; readonly path?: string; readonly hint?: string } | Error | null | undefined) => {
+    if (error instanceof Error) return error.message
+    if (!error) return '导入失败，请检查媒体和 timed JSON 文件。'
+    const detail = [error.code, error.message, error.path, error.hint].filter(Boolean).join(' · ')
+    return detail || '导入失败，请检查媒体和 timed JSON 文件。'
+  }
   const cancelImport = () => {
     importGeneration.current += 1
+    videoSelectionGeneration.current += 1
+    transcriptSelectionGeneration.current += 1
     clearImportTimers()
     setIsImporting(false)
     setCancelled(true)
+    setFailed(false)
+    setImportError('')
     setStarted(false)
     setProgress(0)
   }
@@ -882,17 +895,31 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
       importTimers.current = [window.setTimeout(() => { setProgress(100); importTimers.current = [] }, 600)]
       return
     }
-    if (!transport.selectMediaFile) { setFailed(true); return }
-    const response = await transport.selectMediaFile()
-    if (response.ok && response.data) { setVideoPath(response.data.path); setCancelled(false); setFailed(false); setStarted(true); setProgress(35) }
-    else if (response.error?.code !== 'selection_cancelled') setFailed(true)
+    const generation = ++videoSelectionGeneration.current
+    try {
+      if (!transport.selectMediaFile) { setImportError('fixture_only · 当前 transport 不支持选择本地视频。'); setFailed(true); setStarted(true); setProgress(0); return }
+      const response = await transport.selectMediaFile()
+      if (generation !== videoSelectionGeneration.current) return
+      if (response.ok && response.data) { setVideoPath(response.data.path); setCancelled(false); setFailed(false); setImportError(''); setStarted(true); setProgress(35) }
+      else if (response.error?.code !== 'selection_cancelled') { setImportError(describeImportError(response.error)); setFailed(true); setStarted(true); setProgress(0) }
+    } catch (error: unknown) {
+      if (generation !== videoSelectionGeneration.current) return
+      setImportError(describeImportError(error instanceof Error ? error : null)); setFailed(true); setStarted(true); setProgress(0)
+    }
   }
   const selectTranscript = async () => {
     if (!transport) return
-    if (!transport.selectTranscriptFile) { setFailed(true); return }
-    const response = await transport.selectTranscriptFile()
-    if (response.ok && response.data) setTranscriptPath(response.data.path)
-    else if (response.error?.code !== 'selection_cancelled') setFailed(true)
+    const generation = ++transcriptSelectionGeneration.current
+    try {
+      if (!transport.selectTranscriptFile) { setImportError('fixture_only · 当前 transport 不支持选择 timed JSON。'); setFailed(true); setStarted(true); setProgress(0); return }
+      const response = await transport.selectTranscriptFile()
+      if (generation !== transcriptSelectionGeneration.current) return
+      if (response.ok && response.data) { setTranscriptPath(response.data.path); setImportError(''); setFailed(false); setStarted(true) }
+      else if (response.error?.code !== 'selection_cancelled') { setImportError(describeImportError(response.error)); setFailed(true); setStarted(true); setProgress(0) }
+    } catch (error: unknown) {
+      if (generation !== transcriptSelectionGeneration.current) return
+      setImportError(describeImportError(error instanceof Error ? error : null)); setFailed(true); setStarted(true); setProgress(0)
+    }
   }
   const startImport = async () => {
     if (!transport) {
@@ -902,19 +929,20 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
     }
     if (!videoPath || !transcriptPath || isImporting) return
     const generation = ++importGeneration.current
-    setIsImporting(true); setStarted(true); setFailed(false); setCancelled(false); setProgress(50)
+    setIsImporting(true); setStarted(true); setFailed(false); setImportError(''); setCancelled(false); setProgress(50)
     try {
-      if (!transport.importProjectFiles) { setFailed(true); setProgress(0); return }
+      if (!transport.importProjectFiles) { setImportError('fixture_only · 当前 transport 不支持本地项目导入。'); setFailed(true); setProgress(0); return }
       const response = await transport.importProjectFiles({ projectId, videoPath, transcriptPath })
       if (generation !== importGeneration.current) return
-      if (!response.ok) { setFailed(true); setProgress(0); return }
+      if (!response.ok) { setImportError(describeImportError(response.error)); setFailed(true); setProgress(0); return }
       setProgress(100)
       await onImported()
       if (generation !== importGeneration.current) return
       onClose()
       window.setTimeout(() => triggerRef.current?.focus(), 0)
-    } catch {
+    } catch (error: unknown) {
       if (generation === importGeneration.current) {
+        setImportError(error instanceof Error ? error.message : '导入请求失败，请重试。')
         setFailed(true); setProgress(0)
       }
     } finally {
@@ -936,9 +964,9 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
     document.addEventListener('keydown', handleKeyDown)
     return () => { clearImportTimers(); document.removeEventListener('keydown', handleKeyDown) }
   }, [])
-  const displayName = videoPath.split(/[\\/]/).pop() ?? (transport ? '尚未选择视频' : 'talking-head.mp4')
+  const displayName = videoPath.split(/[\\/]/).pop() || (transport ? '尚未选择视频' : 'talking-head.mp4')
   const canStart = transport ? Boolean(videoPath && transcriptPath) && !isImporting : started && progress >= 100 && !failed
-  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>选择视频和 timed JSON 转写</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => void selectVideo()}>{transport ? '浏览视频' : '浏览文件'}</button>{transport && <button className="secondary-button" onClick={() => void selectTranscript()}>浏览转写 JSON</button>}{!transport && <button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button>}</div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>{displayName}</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy">导入失败：无法读取本地媒体或转写。</p><button className="text-button" onClick={() => void startImport()}>重试导入 →</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small><button className="text-button" onClick={cancelImport}>取消读取</button></>}</div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={!canStart} onClick={() => void (transport ? startImport() : (() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) })())}>{transport ? '开始导入 →' : '开始编辑 →'}</button></div></div></div>
+  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本地优先，原始媒体不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>选择视频和 timed JSON 转写</strong><small>支持 MP4、MOV、WAV · 最大 2GB</small><button className="secondary-button" onClick={() => void selectVideo()}>{transport ? '浏览视频' : '浏览文件'}</button>{transport && <button className="secondary-button" onClick={() => void selectTranscript()}>浏览转写 JSON</button>}{!transport && <button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button>}</div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>{displayName}</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy" role="alert">{importError || '导入失败：无法读取本地媒体或转写。'}</p><button className="text-button" onClick={() => void startImport()}>重试导入 →</button></> : <><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在读取本地媒体…'}</small><button className="text-button" onClick={cancelImport}>取消读取</button></>}</div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}<div className="form-grid"><label>语言<select defaultValue="zh-CN"><option value="zh-CN">普通话（简体中文）</option><option>English</option><option>自动识别</option></select></label><label>识别模式<select defaultValue="offline"><option value="offline">本地快速转写</option><option>高准确度（需确认上传）</option></select></label><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option>16:9 · 横屏</option><option>1:1 · 方形</option></select></label><div className="cost-note"><span className="status-dot" />离线模式 · 无云端费用</div></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog}>稍后设置</button><button className="primary-button" disabled={!canStart} onClick={() => void (transport ? startImport() : (() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) })())}>{transport ? '开始导入 →' : '开始编辑 →'}</button></div></div></div>
 }
 
 export default App
