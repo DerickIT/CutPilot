@@ -6,6 +6,7 @@ import {
   decodeTransportResponse,
   decodeUint64,
   encodeInt64,
+  hasWailsBridge,
   type TransportInvoker,
 } from './transport'
 
@@ -58,6 +59,26 @@ describe('signed and unsigned integer wire values', () => {
   it('encodes int64 values as decimal strings', () => {
     expect(encodeInt64(-123n, 'time_us')).toBe('-123')
     expect(() => encodeInt64(1n << 63n)).toThrow('outside its integer range')
+  })
+})
+
+describe('Wails bridge detection', () => {
+  it.each([
+    { chrome: { webview: { postMessage: () => undefined } } },
+    { webkit: { messageHandlers: { external: { postMessage: () => undefined } } } },
+    { wails: { invoke: () => undefined } },
+  ])('recognizes a supported desktop bridge', (environment) => {
+    expect(hasWailsBridge(environment)).toBe(true)
+  })
+
+  it.each([
+    undefined,
+    {},
+    { chrome: { webview: {} } },
+    { webkit: { messageHandlers: { external: { postMessage: 'unavailable' } } } },
+    { wails: { invoke: null } },
+  ])('keeps browser-like environments fixture-only', (environment) => {
+    expect(hasWailsBridge(environment)).toBe(false)
   })
 })
 

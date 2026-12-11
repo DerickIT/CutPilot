@@ -1,12 +1,14 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import { createGeneratedWailsInvoker, createTransport } from './transport'
+import { createGeneratedWailsInvoker, createTransport, hasWailsBridge } from './transport'
 
-const transport = createTransport({ invoker: createGeneratedWailsInvoker() })
+const app = hasWailsBridge()
+  ? <App transport={createTransport({ invoker: createGeneratedWailsInvoker() })} />
+  : <App />
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App transport={transport} />
+    {app}
   </StrictMode>,
 )

@@ -1,5 +1,31 @@
 import { fixtureMeta, fixtureProject, templateCards, type FixtureWord } from './fixture'
 import * as WailsService from '../bindings/example.com/cutpilot/internal/app/index.js'
+export function hasWailsBridge(environment: unknown = typeof window === 'undefined' ? undefined : window): boolean {
+  try {
+    if (environment === null || typeof environment !== 'object') return false
+    const root = environment as Record<string, unknown>
+
+    const chrome = root.chrome
+    if (chrome !== null && typeof chrome === 'object') {
+      const webview = (chrome as Record<string, unknown>).webview
+      if (webview !== null && typeof webview === 'object' && typeof (webview as Record<string, unknown>).postMessage === 'function') return true
+    }
+
+    const webkit = root.webkit
+    if (webkit !== null && typeof webkit === 'object') {
+      const messageHandlers = (webkit as Record<string, unknown>).messageHandlers
+      if (messageHandlers !== null && typeof messageHandlers === 'object') {
+        const external = (messageHandlers as Record<string, unknown>).external
+        if (external !== null && typeof external === 'object' && typeof (external as Record<string, unknown>).postMessage === 'function') return true
+      }
+    }
+
+    const wails = root.wails
+    return wails !== null && typeof wails === 'object' && typeof (wails as Record<string, unknown>).invoke === 'function'
+  } catch {
+    return false
+  }
+}
 export type Int64Wire = bigint | number | string
 export type Uint64Wire = bigint | number | string
 
