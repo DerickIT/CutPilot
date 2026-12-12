@@ -130,6 +130,37 @@ describe('fixture editor workflow', () => {
     expect(attempts).toBe(2)
   })
 
+  it('keeps the import dialog open while the backend import is committing', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    type ImportResponse = Awaited<ReturnType<NonNullable<Transport['importProjectFiles']>>>
+    let resolveImport: ((response: ImportResponse) => void) | undefined
+    const importRequest = new Promise<ImportResponse>((resolve) => { resolveImport = resolve })
+    let summaryCalls = 0
+    const transport: Transport = {
+      ...fixtureTransport,
+      projectSummary: async () => {
+        summaryCalls += 1
+        return fixtureTransport.projectSummary()
+      },
+      selectMediaFile: async () => ({ ok: true, data: { path: 'video.mp4' } }),
+      selectTranscriptFile: async () => ({ ok: true, data: { path: 'transcript.json' } }),
+      importProjectFiles: async () => importRequest,
+    }
+
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '浏览视频' }))
+    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
+    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
+    expect(screen.getByRole('button', { name: '关闭导入向导' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '稍后设置' })).toBeDisabled()
+
+    resolveImport?.({ ok: true, data: { projectId: 'fixture-project', revision: 2n, assetId: 'asset-1', durationUs: 10_000_000n, wordCount: 1 } })
+    expect(await screen.findByText('PROJECT / READY')).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: /导入你的第一段素材/ })).not.toBeInTheDocument()
+    expect(summaryCalls).toBeGreaterThan(1)
+  })
+
   it('does not repeat import when projection refresh fails after a successful import', async () => {
     const user = userEvent.setup()
     const fixtureTransport = createFixtureTransport()
