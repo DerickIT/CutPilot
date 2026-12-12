@@ -272,6 +272,65 @@ describe('fixture editor workflow', () => {
     })
     expect(BigInt(turn?.ops[0].source?.end_us ?? '0')).toBeGreaterThan(BigInt(turn?.ops[0].source?.start_us ?? '0'))
   })
+  it('refreshes transport history after edit and applies undo and redo', async () => {
+    const user = userEvent.setup()
+    let revision = 1n
+    let text = '你好'
+    let undoEntries: { id: string }[] = []
+    let redoEntries: { id: string }[] = []
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'history-project', revision, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [{ id: 'word-1', source: { startUs: 0n, endUs: 500_000n }, text }] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      inspectPreviewFrame: async () => ({ ok: true as const, data: { image: 'frame', mimeType: 'image/png' as const, encoding: 'base64' as const, timeUs: 0n, sourceRevision: revision, width: 1, height: 1 } }),
+      history: async () => ({ ok: true as const, data: { undo: undoEntries, redo: redoEntries } }),
+      dispatchTurn: async ({ turn }: { turn: WireTurn }) => {
+        text = turn.ops[0].text ?? text
+        revision += 1n
+        undoEntries = [{ id: turn.id }]
+        redoEntries = []
+        return { ok: true as const, data: { revision } }
+      },
+      applyHistory: async ({ direction }: { direction: 'undo' | 'redo' }) => {
+        if (direction === 'undo') {
+          text = '你好'
+          revision += 1n
+          undoEntries = []
+          redoEntries = [{ id: 'edit-1' }]
+        } else {
+          text = '您好'
+          revision += 1n
+          undoEntries = [{ id: 'edit-1' }]
+          redoEntries = []
+        }
+        return { ok: true as const, data: { revision } }
+      },
+    } as unknown as Transport
+
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '选择转写词 你好' }))
+    const editor = screen.getByRole('textbox', { name: '编辑选中词' })
+    await user.clear(editor)
+    await user.type(editor, '您好')
+    await user.click(screen.getByRole('button', { name: '保存文字' }))
+
+    expect(await screen.findByText('1 个编辑')).toBeVisible()
+    expect(screen.getByRole('button', { name: '撤销' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '撤销' }))
+    expect(await screen.findByText('已提交撤销 Turn。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '撤销' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '重做' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '重做' }))
+    expect(await screen.findByText('已提交重做 Turn。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '撤销' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '重做' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: '编辑选中词' })).toHaveValue('您好')
+  })
+
   it('rejects a completed export when its artifact is not current', async () => {
     const user = userEvent.setup()
     let currentRequest: { projectId: string; id: string; sourceRevision: bigint } | undefined

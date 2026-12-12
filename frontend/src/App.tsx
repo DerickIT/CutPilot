@@ -178,7 +178,7 @@ function App({ transport }: AppProps) {
     if (!updated || (updated.startUs === item.startUs && updated.endUs === item.endUs)) return
     const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:overlay.update:${item.id}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'overlay.update', overlay: { id: item.id, template_id: item.sourceId ?? item.id, lane: item.lane, start_us: updated.startUs.toString(), duration_us: (updated.endUs - updated.startUs).toString(), ...(updated.wordAnchorId ? { anchor: { word_id: updated.wordAnchorId, offset_us: '0' } } : {}) } }] } })
     if (!response.ok) { setNotice({ tone: 'error', text: formatTransportError(response.error, '时间线修改提交失败。') }); return }
-    try { const refreshed = await loadProjectProjection(activeTransport); setProjection(refreshed); setTimelineState(refreshed.editorState); setNotice({ tone: 'success', text: `${historyLabel ?? '时间线修改'}已保存。` }) } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '项目刷新失败。' }) }
+    try { const refreshed = await refreshProjectAndHistory(); setNotice({ tone: 'success', text: `${historyLabel ?? '时间线修改'}已保存。` }) } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '项目刷新失败。' }) }
   }
 
   const moveTimelineItem = (id: string, deltaUs: bigint) => {
@@ -260,9 +260,7 @@ function App({ transport }: AppProps) {
         setNotice({ tone: 'error', text: formatTransportError(response.error, '转写修改提交失败。') })
         return
       }
-      const refreshed = await loadProjectProjection(activeTransport)
-      setProjection(refreshed)
-      setTimelineState(refreshed.editorState)
+      const refreshed = await refreshProjectAndHistory()
       setWordDraft(refreshed.words.find((candidate) => candidate.id === word.id)?.text ?? text)
       setNotice({ tone: 'success', text: '转写修改已保存。' })
     } catch (error: unknown) {
@@ -290,9 +288,7 @@ function App({ transport }: AppProps) {
         setNotice({ tone: 'error', text: formatTransportError(response.error, '删除并拼接失败。') })
         return
       }
-      const refreshed = await loadProjectProjection(activeTransport)
-      setProjection(refreshed)
-      setTimelineState(refreshed.editorState)
+      const refreshed = await refreshProjectAndHistory()
       const nextWord = refreshed.words[0]
       setSelectedWordId(nextWord?.id ?? '')
       setWordDraft(nextWord?.text ?? '')
@@ -321,7 +317,7 @@ function App({ transport }: AppProps) {
     try {
       const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:clip.ripple_delete_range:${startUs}:${endUs}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'clip.ripple_delete_range', source: { start_us: startUs.toString(), end_us: endUs.toString() } }] } })
       if (!response.ok) throw new Error(formatTransportError(response.error, '删除并拼接失败。'))
-      const refreshed = await refreshProject()
+      const refreshed = await refreshProjectAndHistory()
       setSelectedWordId(refreshed.words[0]?.id ?? '')
       setWordDraft(refreshed.words[0]?.text ?? '')
       setSourceRangeStart('')
@@ -342,12 +338,22 @@ function App({ transport }: AppProps) {
     return refreshed
   }
 
-  const loadHistory = async () => {
+  const refreshProjectAndHistory = async () => {
+    const refreshed = await refreshProject()
+    await loadHistoryForProject(refreshed.projectId)
+    return refreshed
+  }
+
+  const loadHistoryForProject = async (projectId: string) => {
     if (transport === undefined || !activeTransport.history) return
-    const response = await activeTransport.history({ projectId: projection.projectId })
+    const response = await activeTransport.history({ projectId })
     if (!response.ok || !response.data) throw new Error(formatTransportError(response.error, '历史读取失败。'))
     setHistory(response.data.undo.map((entry) => entry.id))
     setFuture(response.data.redo.map((entry) => entry.id))
+  }
+
+  const loadHistory = async () => {
+    await loadHistoryForProject(projection.projectId)
   }
 
   const undo = async () => {
@@ -366,8 +372,8 @@ function App({ transport }: AppProps) {
       if (!activeTransport.applyHistory) throw new Error('当前 transport 未提供撤销能力。')
       const response = await activeTransport.applyHistory({ projectId: projection.projectId, direction: 'undo' })
       if (!response.ok) throw new Error(formatTransportError(response.error, '撤销失败。'))
-      await refreshProject()
-      await loadHistory()
+      const refreshed = await refreshProjectAndHistory()
+      setWordDraft(refreshed.words.find((word) => word.id === selectedWordId)?.text ?? '')
       setNotice({ tone: 'success', text: '已提交撤销 Turn。' })
     } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '撤销失败。' }) }
     finally { setHistoryBusy(false) }
@@ -389,8 +395,8 @@ function App({ transport }: AppProps) {
       if (!activeTransport.applyHistory) throw new Error('当前 transport 未提供重做能力。')
       const response = await activeTransport.applyHistory({ projectId: projection.projectId, direction: 'redo' })
       if (!response.ok) throw new Error(formatTransportError(response.error, '重做失败。'))
-      await refreshProject()
-      await loadHistory()
+      const refreshed = await refreshProjectAndHistory()
+      setWordDraft(refreshed.words.find((word) => word.id === selectedWordId)?.text ?? '')
       setNotice({ tone: 'success', text: '已提交重做 Turn。' })
     } catch (error: unknown) { setNotice({ tone: 'error', text: error instanceof Error ? error.message : '重做失败。' }) }
     finally { setHistoryBusy(false) }
@@ -632,9 +638,7 @@ function App({ transport }: AppProps) {
         return
       }
       try {
-        const refreshed = await loadProjectProjection(activeTransport)
-        setProjection(refreshed)
-        setTimelineState(refreshed.editorState)
+        const refreshed = await refreshProjectAndHistory()
         setSelectedOverlayId(itemId)
         setSelectedTemplate(refreshed.templates[0]?.id ?? selectedTemplate)
         setNotice({ tone: 'success', text: `已将「${template.title}」提交到项目。` })
@@ -794,9 +798,7 @@ function App({ transport }: AppProps) {
         transport={transport}
         projectId={projection.projectId}
         onImported={async () => {
-          const refreshed = await loadProjectProjection(activeTransport)
-          setProjection(refreshed)
-          setTimelineState(refreshed.editorState)
+          const refreshed = await refreshProjectAndHistory()
           setSelectedWordId(refreshed.words[0]?.id ?? '')
           setWordDraft(refreshed.words[0]?.text ?? '')
           setSelectedOverlayId(refreshed.items.find((item) => item.lane === 'overlay')?.id ?? '')
