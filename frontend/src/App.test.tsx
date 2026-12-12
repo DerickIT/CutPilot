@@ -15,6 +15,35 @@ describe('fixture editor workflow', () => {
     expect(screen.getByRole('tab', { name: /转写/ })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('reports fullscreen fallback when the preview host lacks Fullscreen API', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '全屏预览' }))
+    expect(await screen.findByText('当前宿主不支持全屏预览。')).toBeVisible()
+  })
+
+  it('changes timeline layout scale through zoom controls', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const body = screen.getByRole('region', { name: '五轨时间线' }).querySelector('.timeline-body') as HTMLElement
+    expect(body.style.width).toBe('100%')
+    await user.click(screen.getByRole('button', { name: '放大时间线' }))
+    expect(screen.getByText('125%')).toBeVisible()
+    expect(body.style.width).toBe('125%')
+  })
+
+  it('searches across transcript word boundaries and restores the full transcript', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await user.type(screen.getByRole('searchbox', { name: '搜索转写' }), '大家好')
+    expect(screen.getByRole('button', { name: '选择转写词 大' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '选择转写词 欢' })).not.toBeInTheDocument()
+    await user.clear(screen.getByRole('searchbox', { name: '搜索转写' }))
+    expect(screen.getByRole('button', { name: '选择转写词 欢' })).toBeVisible()
+  })
+
+
   it('shows knowledge and citation review surfaces', async () => {
     const user = userEvent.setup()
     render(<App />)

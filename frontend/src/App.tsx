@@ -62,7 +62,6 @@ function App({ transport }: AppProps) {
   const [sourceRangeEnd, setSourceRangeEnd] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState(initialProjection.templates[0]?.id ?? '')
   const [templateFilter, setTemplateFilter] = useState('全部')
-  const [quality, setQuality] = useState('流畅 · 720p')
   const [showImport, setShowImport] = useState(true)
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
@@ -71,6 +70,11 @@ function App({ transport }: AppProps) {
   const [exportRetryAvailable, setExportRetryAvailable] = useState(false)
   const [previewFrame, setPreviewFrame] = useState<string | null>(null)
   const [previewFrameError, setPreviewFrameError] = useState('')
+  const [playbackUrl, setPlaybackUrl] = useState<string | null>(null)
+  const [playbackPreparing, setPlaybackPreparing] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [playbackError, setPlaybackError] = useState('')
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>({ tone: 'info', text: transport === undefined ? '本地 fixture 已加载，Wails transport 尚未连接。' : '正在从 transport 加载项目 projection…' })
 	const [history, setHistory] = useState<string[]>([])
@@ -82,8 +86,18 @@ function App({ transport }: AppProps) {
   const exportCancelRequested = useRef(false)
   const exportSourceRevision = useRef<bigint | null>(null)
   const previewRequest = useRef(0)
+  const playbackRequestGeneration = useRef(0)
+  const playbackAutoplay = useRef(false)
+  const previewVideoRef = useRef<HTMLVideoElement>(null)
+  const previewContainerRef = useRef<HTMLDivElement>(null)
   const busyTimer = useRef<number | null>(null)
   const importTriggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    const updateFullscreen = () => setIsFullscreen(document.fullscreenElement === previewContainerRef.current)
+    document.addEventListener('fullscreenchange', updateFullscreen)
+    return () => document.removeEventListener('fullscreenchange', updateFullscreen)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -101,10 +115,12 @@ function App({ transport }: AppProps) {
         setLoadState('ready')
         if (activeTransport.history) {
           void activeTransport.history({ projectId: nextProjection.projectId }).then((response) => {
-            if (response.ok && response.data) {
-              setHistory(response.data.undo.map((entry) => entry.id))
-              setFuture(response.data.redo.map((entry) => entry.id))
-            }
+            if (cancelled) return
+            if (!response.ok || !response.data) throw new Error(formatTransportError(response.error, '项目历史读取失败。'))
+            setHistory(response.data.undo.map((entry) => entry.id))
+            setFuture(response.data.redo.map((entry) => entry.id))
+          }).catch((error: unknown) => {
+            if (!cancelled) setNotice({ tone: 'error', text: error instanceof Error ? `项目历史读取失败：${error.message}` : '项目历史读取失败。' })
           })
         }
         setNotice({ tone: 'success', text: '项目 projection 已从 transport 加载。' })
@@ -119,9 +135,23 @@ function App({ transport }: AppProps) {
 
   const currentUs = Number(timelineState.currentTimeUs)
   useEffect(() => {
-    if (transport === undefined || loadState !== 'ready' || typeof activeTransport.inspectPreviewFrame !== 'function') {
-      setPreviewFrame(null)
-      setPreviewFrameError(transport === undefined || loadState === 'fixture' ? '' : '当前 transport 未提供预览帧能力。')
+    playbackRequestGeneration.current += 1
+    playbackAutoplay.current = false
+    setIsPlaying(false)
+    setPlaybackPreparing(false)
+    setPlaybackUrl(null)
+    setPlaybackError('')
+    previewVideoRef.current?.pause()
+    return () => {
+      playbackRequestGeneration.current += 1
+      playbackAutoplay.current = false
+      previewVideoRef.current?.pause()
+    }
+  }, [activeTransport, projection.projectId, projection.revision, transport])
+  useEffect(() => {
+    if (transport === undefined || loadState !== 'ready' || typeof activeTransport.inspectPreviewFrame !== 'function' || isPlaying || playbackUrl !== null) {
+      if (transport === undefined || loadState === 'fixture') setPreviewFrameError('')
+      if (isPlaying || playbackUrl !== null) setPreviewFrame(null)
       return undefined
     }
     const requestId = ++previewRequest.current
@@ -142,7 +172,109 @@ function App({ transport }: AppProps) {
       })
     }, 80)
     return () => window.clearTimeout(timer)
-  }, [activeTransport, currentUs, loadState, projection.projectId, projection.revision, transport])
+  }, [activeTransport, currentUs, isPlaying, loadState, playbackUrl, projection.projectId, projection.revision, transport])
+  useEffect(() => {
+    const video = previewVideoRef.current
+    if (!video || isPlaying) return
+    const target = currentUs / 1_000_000
+    if (Math.abs(video.currentTime - target) > 0.05) video.currentTime = target
+  }, [currentUs, isPlaying, playbackUrl])
+  const startPlayback = async () => {
+    const video = previewVideoRef.current
+    if (transport === undefined) {
+      setPlaybackError('当前为 fixture 演示模式，没有真实视频可播放。请连接 Wails transport。')
+      setNotice({ tone: 'info', text: 'fixture 模式仅展示预览画面；真实播放需要 Wails transport。' })
+      return
+    }
+    if (isPlaying || playbackPreparing) return
+    if (playbackUrl && video) {
+      if (video.ended) {
+        video.currentTime = 0
+        seek(0)
+      }
+      try { await video.play() } catch (error: unknown) { setPlaybackError(error instanceof Error ? error.message : '视频播放失败。') }
+      return
+    }
+    if (!activeTransport.preparePlayback || !activeTransport.getJob) {
+      setPlaybackError('当前 transport 未提供真实播放能力。')
+      return
+    }
+    previewRequest.current += 1
+    const generation = ++playbackRequestGeneration.current
+    playbackAutoplay.current = true
+    setPlaybackPreparing(true)
+    setPlaybackError('')
+    setNotice({ tone: 'info', text: '正在准备真实播放媒体…' })
+    try {
+      const response = await activeTransport.preparePlayback({ projectId: projection.projectId, sourceRevision: projection.revision })
+      if (generation !== playbackRequestGeneration.current) return
+      if (!response.ok || !response.data) throw new Error(formatTransportError(response.error, '播放任务创建失败。'))
+      let snapshot = response.data.job
+      while (snapshot.status === 'pending' || snapshot.status === 'running') {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 250))
+        if (generation !== playbackRequestGeneration.current) return
+        const next = await activeTransport.getJob({ projectId: projection.projectId, id: snapshot.id })
+        if (generation !== playbackRequestGeneration.current) return
+        if (!next.ok || !next.data) throw new Error(formatTransportError(next.error, '播放任务状态读取失败。'))
+        snapshot = next.data
+      }
+      if (generation !== playbackRequestGeneration.current) return
+      if (snapshot.status !== 'completed') throw new Error(formatTransportError(snapshot.failure, snapshot.status === 'cancelled' ? '播放任务已取消。' : '播放任务失败。'))
+      setPlaybackUrl(response.data.url)
+      setPreviewFrame(null)
+      setNotice({ tone: 'success', text: '真实播放媒体已准备完成。' })
+    } catch (error: unknown) {
+      if (generation !== playbackRequestGeneration.current) return
+      playbackAutoplay.current = false
+      setPlaybackError(error instanceof Error ? error.message : '播放任务失败。')
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '播放任务失败。' })
+    } finally {
+      if (generation === playbackRequestGeneration.current) setPlaybackPreparing(false)
+    }
+  }
+  const pausePlayback = () => {
+    playbackAutoplay.current = false
+    previewVideoRef.current?.pause()
+    setIsPlaying(false)
+  }
+  const onVideoTimeUpdate = () => {
+    const video = previewVideoRef.current
+    if (!video) return
+    const timeUs = BigInt(Math.max(0, Math.min(durationUs, Math.round(video.currentTime * 1_000_000))))
+    const word = timelineState.words.find((candidate) => candidate.startUs <= timeUs && timeUs < candidate.endUs)
+    if (word && word.id !== selectedWordId) {
+      setSelectedWordId(word.id)
+      setWordDraft(word.text)
+    }
+    dispatchTimeline({ type: 'seek', timeUs })
+  }
+  const onVideoLoaded = () => {
+    const video = previewVideoRef.current
+    if (!video || !playbackAutoplay.current) return
+    playbackAutoplay.current = false
+    void video.play().catch((error: unknown) => setPlaybackError(error instanceof Error ? error.message : '视频播放失败。'))
+  }
+  const onVideoEnded = () => {
+    setIsPlaying(false)
+    seek(durationUs)
+  }
+  const toggleFullscreen = async () => {
+    const container = previewContainerRef.current
+    if (!container) return
+    try {
+      if (document.fullscreenElement === container) {
+        await document.exitFullscreen()
+        return
+      }
+      if (typeof container.requestFullscreen !== 'function') {
+        setNotice({ tone: 'error', text: '当前宿主不支持全屏预览。' })
+        return
+      }
+      await container.requestFullscreen()
+    } catch (error: unknown) {
+      setNotice({ tone: 'error', text: error instanceof Error ? `全屏预览失败：${error.message}` : '全屏预览失败。' })
+    }
+  }
   const durationUs = Number(projection.durationUs)
   const cleanupResolved = timelineState.proposals.length > 0 && timelineState.proposals.every((proposal) => proposal.status !== 'pending')
   const suggestedTextByProposal: Readonly<Record<string, string>> = {
@@ -195,7 +327,8 @@ function App({ transport }: AppProps) {
       if (target?.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="group"], [role="tab"]')) return
       if (event.key === ' ') {
         event.preventDefault()
-		busyAction(transport === undefined ? '浏览器预览仅支持界面演示；请在桌面应用中逐帧检查实际媒体。' : '播放功能尚未实现；可以逐帧预览并导出实际视频。')
+		if (isPlaying) pausePlayback()
+		else void startPlayback()
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
         seek(currentUs - (event.shiftKey ? 250_000 : 33_333))
@@ -219,10 +352,12 @@ function App({ transport }: AppProps) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [currentUs, future, history])
+  }, [currentUs, future, history, isPlaying, playbackPreparing, playbackUrl, transport])
 
   const seek = (us: number) => {
     const clampedUs = Math.max(0, Math.min(durationUs, Math.round(us)))
+    const video = previewVideoRef.current
+    if (playbackUrl && video) video.currentTime = clampedUs / 1_000_000
     const matchingWord = timelineState.words.find((word) => word.startUs <= BigInt(clampedUs) && BigInt(clampedUs) < word.endUs)
     if (matchingWord) {
       setSelectedWordId(matchingWord.id)
@@ -741,8 +876,6 @@ function App({ transport }: AppProps) {
         </nav>
         <div className="top-actions">
           <span className="offline-pill"><span className="status-dot" />离线可用</span>
-          <button className="icon-button" aria-label="打开帮助">?</button>
-          <button className="avatar" aria-label="打开用户菜单">D</button>
         </div>
       </header>
 
@@ -756,7 +889,6 @@ function App({ transport }: AppProps) {
         <aside className="left-panel panel">
           <div className="panel-header">
             <div><p className="overline">项目素材</p><h1>{projection.title}</h1></div>
-            <button className="more-button" aria-label="项目更多操作">•••</button>
           </div>
           <div className="tab-list" role="tablist" aria-label="素材面板">
             <button role="tab" aria-selected={activeTab === 'transcript'} className={activeTab === 'transcript' ? 'tab is-active' : 'tab'} onClick={() => setActiveTab('transcript')}>转写 <span>{timelineState.words.length}</span></button>
@@ -785,40 +917,38 @@ function App({ transport }: AppProps) {
               showFixtureCleanup={transport === undefined}
             />
           ) : <ScenesPanel timelineItems={timelineState.items} onSelectOverlay={(id, start) => { setSelectedOverlayId(id); seek(start) }} />}
-          <div className="left-footer"><span className="audio-icon">◉</span><div><strong>{projection.assetName}</strong><small>{formatTime(durationUs)} · {projection.aspectRatio}</small></div><button className="more-button" aria-label="媒体更多操作">•••</button></div>
+          <div className="left-footer"><span className="audio-icon">◉</span><div><strong>{projection.assetName}</strong><small>{formatTime(durationUs)} · {projection.aspectRatio}</small></div></div>
         </aside>
 
         <section className="center-stage">
           <div className="stage-toolbar">
             <div className="stage-location"><span className="breadcrumb-muted">项目 / </span>{projection.title} <span className="save-state">· {loadState === 'error' ? '加载失败' : loadState === 'loading' ? '加载中' : loadState === 'ready' ? '已保存' : '本地演示'}</span></div>
-            <div className="stage-tools"><button className="tool-button" onClick={() => busyAction('已切换安全区参考线。')}>▧ <span>安全区</span></button><button className="tool-button" onClick={() => busyAction('画布设置将在正式 transport 接入后保存。')}>⚙</button></div>
           </div>
-          <div className="preview-card">
+          <div ref={previewContainerRef} className="preview-card">
             <div className="preview-canvas" role="img" aria-label={`预览画面，当前时间 ${formatTime(currentUs)}`}>
-              {previewFrame ? <img src={previewFrame} alt={`项目 revision ${projection.revision.toString()} 的预览帧`} /> : transport === undefined ? <><div className="preview-grid" /><div className="preview-person"><div className="person-head" /><div className="person-body" /></div><div className="preview-copy"><span className="preview-kicker">CHAPTER 01</span><strong>{selectedOverlayTitle}</strong><span className="preview-caption">把复杂内容讲得更简单</span></div><div className="preview-fallback">FIXTURE FRAME</div></> : <div className="preview-fallback" role="status">{loadState === 'loading' ? '正在加载项目…' : loadState === 'error' ? '项目加载失败' : previewFrameError || '正在加载预览帧…'}</div>}
+              {playbackUrl ? <video ref={previewVideoRef} src={playbackUrl} aria-label="真实播放预览" onLoadedMetadata={onVideoLoaded} onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)} onTimeUpdate={onVideoTimeUpdate} onEnded={onVideoEnded} onError={() => setPlaybackError('真实播放媒体加载失败。')} /> : previewFrame ? <img src={previewFrame} alt={`项目 revision ${projection.revision.toString()} 的预览帧`} /> : transport === undefined ? <><div className="preview-grid" /><div className="preview-person"><div className="person-head" /><div className="person-body" /></div><div className="preview-copy"><span className="preview-kicker">CHAPTER 01</span><strong>{selectedOverlayTitle}</strong><span className="preview-caption">把复杂内容讲得更简单</span></div><div className="preview-fallback">FIXTURE FRAME</div></> : <div className="preview-fallback" role="status">{loadState === 'loading' ? '正在加载项目…' : loadState === 'error' ? '项目加载失败' : playbackError || previewFrameError || (playbackPreparing ? '正在准备真实播放媒体…' : '正在加载预览帧…')}</div>}
             </div>
+            {playbackError && <p role="alert">{playbackError}</p>}
             <div className="preview-controls">
-			  <button className="round-control" aria-label="上一帧" onClick={() => seek(currentUs - 33_333)}>‹</button><button className="play-button" aria-label="播放预览" onClick={() => busyAction(transport === undefined ? '浏览器预览仅支持界面演示；请在桌面应用中逐帧检查实际媒体。' : '播放功能尚未实现；可以逐帧预览并导出实际视频。')}>▶</button><button className="round-control" aria-label="下一帧" onClick={() => seek(currentUs + 33_333)}>›</button>
+			  <button className="round-control" aria-label="上一帧" onClick={() => seek(currentUs - 33_333)}>‹</button><button className="play-button" aria-label={isPlaying ? '暂停预览' : '播放预览'} onClick={() => isPlaying ? pausePlayback() : void startPlayback()} disabled={playbackPreparing}>{isPlaying ? 'Ⅱ' : '▶'}</button><button className="round-control" aria-label="下一帧" onClick={() => seek(currentUs + 33_333)}>›</button>
               <span className="preview-time">{formatTime(currentUs)} <i>/</i> {formatTime(durationUs)}</span>
-              <select aria-label="预览质量" value={quality} onChange={(event) => setQuality(event.target.value)}><option>流畅 · 720p</option><option>清晰 · 1080p</option><option>草稿 · 360p</option></select>
-              <button className="fullscreen-button" aria-label="全屏预览" onClick={() => busyAction('全屏预览需要宿主窗口支持。')}>⛶</button>
+              <button className="fullscreen-button" aria-label={isFullscreen ? '退出全屏预览' : '全屏预览'} onClick={() => void toggleFullscreen()}>{isFullscreen ? '⛶' : '⛶'}</button>
             </div>
           </div>
           <div className="stage-helper"><span className="keyboard-key">Space</span> 播放 / 暂停 <span className="keyboard-key">←</span><span className="keyboard-key">→</span> 逐帧 <span className="stage-helper-divider" /> 当前定位会同步高亮转写词与时间线</div>
         </section>
 
         <aside className="right-panel panel">
-          <div className="inspector-header"><div><p className="overline">检查器</p><h2>{inspectorTab === 'knowledge' ? '知识点' : inspectorTab === 'citations' ? '引用状态' : step === 'scenes' ? '场景与模板' : 'AI 助手'}</h2></div><span className="ai-badge">离线</span></div>
+          <div className="inspector-header"><div><p className="overline">检查器</p><h2>{inspectorTab === 'knowledge' ? '知识点' : inspectorTab === 'citations' ? '引用状态' : step === 'scenes' ? '场景与模板' : 'AI 助手'}</h2></div></div>
           {transport === undefined && <div className="inspector-tabs" role="tablist" aria-label="检查器视图">
             {([['assistant', '助手'], ['knowledge', '知识点'], ['citations', '引用']] as const).map(([tab, label]) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? 'inspector-tab is-active' : 'inspector-tab'} onClick={() => setInspectorTab(tab)}>{label}</button>)}
           </div>}
           {transport !== undefined ? <ProjectStatusPanel projection={projection} loadState={loadState} /> : inspectorTab === 'assistant' ? <>
             <div className="assistant-card"><div className="assistant-icon">✦</div><div><strong>保持你的编辑主动权</strong><p>建议会先进入待确认区，不会自动修改原始内容。</p></div></div>
-            <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{pendingProposalCount}</span></h3><button className="text-button" onClick={() => busyAction('建议列表将在正式 agent transport 接入后更新。')}>查看全部</button></div><CleanupReview proposals={timelineState.proposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>
-            <VisualProposalList proposals={projection.visualProposals} onAction={(message) => busyAction(message)} />
+            <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{pendingProposalCount}</span></h3></div><CleanupReview proposals={timelineState.proposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>
+            <VisualProposalList proposals={projection.visualProposals} />
             <section className="inspector-section"><div className="section-heading"><h3>模板库</h3><button className="text-button" onClick={() => setTemplateFilter('全部')}>管理</button></div><div className="filter-row">{['全部', '标题', '重点', '结构'].map((filter) => <button key={filter} className={templateFilter === filter ? 'filter-chip is-active' : 'filter-chip'} onClick={() => setTemplateFilter(filter)}>{filter}</button>)}</div><div className="template-list">{filteredTemplates.slice(0, 3).map((template) => <button key={template.id} className={`template-card ${selectedTemplate === template.id ? 'is-selected' : ''}`} onClick={() => setSelectedTemplate(template.id)}><span className={`template-thumb ${template.accent}`}><span>{template.category}</span></span><span className="template-info"><strong>{template.title}</strong><small>{template.description}</small><em>{template.offline ? '离线可用' : '需 transport'} · {template.slots.length} 个槽位</em></span></button>)}{filteredTemplates.length === 0 && <div className="inline-empty">当前筛选没有可用模板。<button className="text-button" onClick={() => setTemplateFilter('全部')}>显示全部</button></div>}</div><button className="primary-button full-width" onClick={addTemplate} disabled={!selectedTemplate || filteredTemplates.length === 0}>＋ 添加到场景</button></section>
-            <section className="inspector-section compact-section"><div className="section-heading"><h3>媒体槽位</h3><span className="muted-label">1 / 2 已填</span></div><div className="media-slot filled"><span className="media-preview">A</span><span><strong>{projection.assetName}</strong><small>主视频 · 本地</small></span><button aria-label="替换主视频" onClick={() => busyAction('替换媒体会在接入导入 transport 后启用。')}>↗</button></div><div className="media-slot empty"><span className="plus-icon">＋</span><span><strong>添加参考图片</strong><small>可选 · 拖入或浏览</small></span><button aria-label="添加参考图片" onClick={() => busyAction('文件选择会由未来宿主 transport 提供。')}>添加</button></div></section>
-          </> : inspectorTab === 'knowledge' ? <KnowledgePanel items={projection.knowledge} onReview={() => busyAction('知识点确认会在 typed Ops 接入后提交。')} /> : <CitationPanel items={projection.citations} onReview={() => busyAction('引用验证需要正式 citation transport。')} />}
+          </> : inspectorTab === 'knowledge' ? <KnowledgePanel items={projection.knowledge} /> : <CitationPanel items={projection.citations} />}
         </aside>
       </main>
 
@@ -856,27 +986,43 @@ function ProjectStatusPanel({ projection, loadState }: { projection: ProjectProj
 }
 
 function TranscriptPanel({ words, selectedWordId, onSelect, wordDraft, onWordDraftChange, onSaveWord, isSavingWord, cleanupResolved, pendingCleanupCount, onResolve, onRestore, onRippleDelete, onSourceRangeDelete, sourceRangeStart, sourceRangeEnd, onSourceRangeStartChange, onSourceRangeEndChange, isCuttingWord, showFixtureCleanup }: { words: readonly { id: string; text: string; startUs: bigint; endUs: bigint }[]; selectedWordId: string; onSelect: (id: string, start: number) => void; wordDraft: string; onWordDraftChange: (value: string) => void; onSaveWord: () => void; isSavingWord: boolean; cleanupResolved: boolean; pendingCleanupCount: number; onResolve: () => void; onRestore: () => void; onRippleDelete?: () => void; onSourceRangeDelete?: () => void; sourceRangeStart?: string; sourceRangeEnd?: string; onSourceRangeStartChange?: (value: string) => void; onSourceRangeEndChange?: (value: string) => void; isCuttingWord?: boolean; showFixtureCleanup: boolean }) {
-  return <div className="transcript-panel"><div className="transcript-meta"><span>普通话 · 识别完成</span><button className="tiny-button" aria-label="搜索转写">⌕</button></div><div className="transcript-scroll">{words.length === 0 ? <div className="inline-empty transcript-empty">尚未导入转写。请点击顶部“导入”选择 timed JSON。</div> : words.map((word, index) => <button key={word.id} className={`word ${selectedWordId === word.id ? 'is-current' : ''}`} onClick={() => onSelect(word.id, Number(word.startUs))} aria-label={`选择转写词 ${word.text}`}>{word.text}{index % 16 === 15 && <span className="line-break" />}</button>)}</div><div className="word-editor"><label htmlFor="transcript-word-editor">编辑选中词</label><div className="word-editor-row"><input id="transcript-word-editor" aria-label="编辑选中词" value={wordDraft} onChange={(event) => onWordDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void onSaveWord() } }} /><button className="primary-button small" onClick={() => void onSaveWord()} disabled={isSavingWord || wordDraft.trim().length === 0}>{isSavingWord ? '保存中…' : '保存文字'}</button></div>{onRippleDelete && <button className="secondary-button small" onClick={() => void onRippleDelete()} disabled={isCuttingWord || !selectedWordId}>{isCuttingWord ? '删除并拼接中…' : '删除所选词并 ripple 拼接'}</button>}{onSourceRangeDelete && <div className="source-range-editor"><label htmlFor="source-range-start">按源时间删除并 ripple</label><div className="source-range-row"><input id="source-range-start" aria-label="源区间开始微秒" inputMode="numeric" value={sourceRangeStart ?? ''} onChange={(event) => onSourceRangeStartChange?.(event.target.value)} placeholder="开始微秒" /><input aria-label="源区间结束微秒" inputMode="numeric" value={sourceRangeEnd ?? ''} onChange={(event) => onSourceRangeEndChange?.(event.target.value)} placeholder="结束微秒" /><button className="secondary-button small" onClick={() => void onSourceRangeDelete()} disabled={isCuttingWord}>{isCuttingWord ? '处理中…' : '删除区间'}</button></div></div>}</div>{showFixtureCleanup ? !cleanupResolved ? <div className="cleanup-card"><div className="cleanup-title"><span className="sparkle">✦</span><strong>清理建议</strong><span className="count-badge">{pendingCleanupCount}</span></div><p>发现 {pendingCleanupCount} 处可能的停顿或语气词。原文不会被删除。</p><div className="diff-row"><span className="diff-label">原文</span><span>大家好，欢迎回到今天的课程</span></div><div className="diff-row suggested"><span className="diff-label">建议</span><span>大家好，欢迎回到今天的课程</span><em>保留停顿</em></div><div className="cleanup-actions"><button className="primary-button small" onClick={onResolve}>确认 {pendingCleanupCount} 项</button><button className="text-button" onClick={onRestore}>稍后处理</button></div></div> : <div className="resolved-card"><span>✓</span><div><strong>建议已处理</strong><small>可从撤销或版本记录恢复</small></div><button className="text-button" onClick={onRestore}>恢复</button></div> : <div className="inline-empty">当前项目没有可审核的自动清理建议。选择转写词后，可删除其源区间并 ripple 拼接。</div>}</div>
+  const [query, setQuery] = useState('')
+  const visibleWords = useMemo(() => {
+    if (!query) return words
+    const text = words.map((word) => word.text).join('')
+    const ranges: { start: number; end: number }[] = []
+    for (let start = text.indexOf(query); start >= 0; start = text.indexOf(query, start + 1)) {
+      ranges.push({ start, end: start + query.length })
+    }
+    let cursor = 0
+    return words.filter((word) => {
+      const start = cursor
+      cursor += word.text.length
+      return ranges.some((range) => start < range.end && cursor > range.start)
+    })
+  }, [query, words])
+  return <div className="transcript-panel"><div className="transcript-meta"><span>{words.length} 个转写词</span><input type="search" aria-label="搜索转写" placeholder="搜索转写" value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="transcript-scroll">{words.length === 0 ? <div className="inline-empty transcript-empty">尚未导入转写。请点击顶部“导入”选择 timed JSON。</div> : visibleWords.map((word, index) => <button key={word.id} className={`word ${selectedWordId === word.id ? 'is-current' : ''}`} onClick={() => onSelect(word.id, Number(word.startUs))} aria-label={`选择转写词 ${word.text}`}>{word.text}{index % 16 === 15 && <span className="line-break" />}</button>)}</div><div className="word-editor"><label htmlFor="transcript-word-editor">编辑选中词</label><div className="word-editor-row"><input id="transcript-word-editor" aria-label="编辑选中词" value={wordDraft} onChange={(event) => onWordDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void onSaveWord() } }} /><button className="primary-button small" onClick={() => void onSaveWord()} disabled={isSavingWord || wordDraft.trim().length === 0}>{isSavingWord ? '保存中…' : '保存文字'}</button></div>{onRippleDelete && <button className="secondary-button small" onClick={() => void onRippleDelete()} disabled={isCuttingWord || !selectedWordId}>{isCuttingWord ? '删除并拼接中…' : '删除所选词并 ripple 拼接'}</button>}{onSourceRangeDelete && <div className="source-range-editor"><label htmlFor="source-range-start">按源时间删除并 ripple</label><div className="source-range-row"><input id="source-range-start" aria-label="源区间开始微秒" inputMode="numeric" value={sourceRangeStart ?? ''} onChange={(event) => onSourceRangeStartChange?.(event.target.value)} placeholder="开始微秒" /><input aria-label="源区间结束微秒" inputMode="numeric" value={sourceRangeEnd ?? ''} onChange={(event) => onSourceRangeEndChange?.(event.target.value)} placeholder="结束微秒" /><button className="secondary-button small" onClick={() => void onSourceRangeDelete()} disabled={isCuttingWord}>{isCuttingWord ? '处理中…' : '删除区间'}</button></div></div>}</div>{showFixtureCleanup ? !cleanupResolved ? <div className="cleanup-card"><div className="cleanup-title"><span className="sparkle">✦</span><strong>清理建议</strong><span className="count-badge">{pendingCleanupCount}</span></div><p>发现 {pendingCleanupCount} 处可能的停顿或语气词。原文不会被删除。</p><div className="diff-row"><span className="diff-label">原文</span><span>大家好，欢迎回到今天的课程</span></div><div className="diff-row suggested"><span className="diff-label">建议</span><span>大家好，欢迎回到今天的课程</span><em>保留停顿</em></div><div className="cleanup-actions"><button className="primary-button small" onClick={onResolve}>确认 {pendingCleanupCount} 项</button><button className="text-button" onClick={onRestore}>稍后处理</button></div></div> : <div className="resolved-card"><span>✓</span><div><strong>建议已处理</strong><small>可从撤销或版本记录恢复</small></div><button className="text-button" onClick={onRestore}>恢复</button></div> : <div className="inline-empty">当前项目没有可审核的自动清理建议。选择转写词后，可删除其源区间并 ripple 拼接。</div>}</div>
 }
 
 function ScenesPanel({ timelineItems, onSelectOverlay }: { timelineItems: readonly { id: string; lane: Lane; label: string; startUs: bigint; endUs: bigint }[]; onSelectOverlay: (id: string, start: number) => void }) {
   const sceneItems = timelineItems.filter((item) => item.lane === 'overlay' || item.lane === 'captions')
-  return <div className="scenes-panel"><div className="chapter-card"><span className="chapter-number">01</span><div><strong>开场与问题</strong><small>00:00 — 00:03</small></div><button aria-label="编辑章节" className="more-button">•••</button></div><div className="chapter-card"><span className="chapter-number muted">02</span><div><strong>拆分步骤</strong><small>00:03 — 00:07</small></div><button aria-label="编辑章节" className="more-button">•••</button></div><div className="scene-list-label">时间线场景</div>{sceneItems.map((item) => <button className="scene-row" key={item.id} onClick={() => onSelectOverlay(item.id, Number(item.startUs))}><span className="scene-thumbnail">✦</span><span><strong>{item.label}</strong><small>{formatTime(Number(item.startUs))} · {formatTime(Number(item.endUs))}</small></span><span className="scene-chevron">›</span></button>)}</div>
+  return <div className="scenes-panel"><div className="scene-list-label">时间线场景</div>{sceneItems.map((item) => <button className="scene-row" key={item.id} onClick={() => onSelectOverlay(item.id, Number(item.startUs))}><span className="scene-thumbnail">✦</span><span><strong>{item.label}</strong><small>{formatTime(Number(item.startUs))} · {formatTime(Number(item.endUs))}</small></span><span className="scene-chevron">›</span></button>)}</div>
 }
 
-function VisualProposalList({ proposals, onAction }: { proposals: readonly VisualProposal[]; onAction: (message: string) => void }) {
-  return <section className="inspector-section proposal-section"><div className="section-heading"><h3>视觉建议 <span className="count-badge">{proposals.filter((proposal) => proposal.status === 'pending').length}</span></h3><span className="muted-label">本地建议</span></div>{proposals.length === 0 ? <div className="inline-empty">当前没有新的视觉建议。</div> : proposals.map((proposal) => <article className="visual-proposal" key={proposal.id}><div className="visual-proposal-header"><strong>{proposal.title}</strong><span className="confidence">视觉待处理</span></div><p>{proposal.reason}</p><small>{proposal.transcriptRange}</small><div className="visual-proposal-actions"><button className="text-button" onClick={() => onAction('视觉建议确认将在 typed Ops 接入后提交。')}>接受</button><button className="text-button" onClick={() => onAction('视觉建议拒绝将在 typed Ops 接入后提交。')}>拒绝</button></div></article>)}</section>
+function VisualProposalList({ proposals }: { proposals: readonly VisualProposal[] }) {
+  return <section className="inspector-section proposal-section"><div className="section-heading"><h3>视觉建议 <span className="count-badge">{proposals.filter((proposal) => proposal.status === 'pending').length}</span></h3><span className="muted-label">本地建议</span></div>{proposals.length === 0 ? <div className="inline-empty">当前没有新的视觉建议。</div> : proposals.map((proposal) => <article className="visual-proposal" key={proposal.id}><div className="visual-proposal-header"><strong>{proposal.title}</strong><span className="confidence">视觉待处理</span></div><p>{proposal.reason}</p><small>{proposal.transcriptRange}</small><span className="muted-label">待接入项目操作</span></article>)}</section>
 }
 
-function KnowledgePanel({ items, onReview }: { items: readonly KnowledgeItem[]; onReview: () => void }) {
-  return <div className="inspector-panel-content"><div className="panel-intro"><span className="fixture-tag">FIXTURE / MOCK</span><p>知识点来自当前转写分析，确认前不会改变项目内容。</p></div>{items.map((item) => <article className="knowledge-card" key={item.id}><div className="knowledge-card-header"><strong>{item.title}</strong><span className={`review-state ${item.status}`}>{item.status === 'approved' ? '已确认' : '待确认'}</span></div><p>{item.summary}</p><small>{item.transcriptRange}</small><button className="text-button" onClick={onReview}>{item.status === 'approved' ? '查看来源' : '审阅知识点 →'}</button></article>)}</div>
+function KnowledgePanel({ items }: { items: readonly KnowledgeItem[] }) {
+  return <div className="inspector-panel-content"><div className="panel-intro"><span className="fixture-tag">FIXTURE / MOCK</span><p>知识点来自当前转写分析，确认前不会改变项目内容。</p></div>{items.map((item) => <article className="knowledge-card" key={item.id}><div className="knowledge-card-header"><strong>{item.title}</strong><span className={`review-state ${item.status}`}>{item.status === 'approved' ? '已确认' : '待确认'}</span></div><p>{item.summary}</p><small>{item.transcriptRange}</small><span className="muted-label">待接入项目操作</span></article>)}</div>
 }
 
-function CitationPanel({ items, onReview }: { items: readonly CitationItem[]; onReview: () => void }) {
-  return <div className="inspector-panel-content"><div className="panel-intro"><span className="fixture-tag">FIXTURE / MOCK</span><p>引用状态只描述当前可见来源，不生成未经验证的外部引用。</p></div>{items.map((item) => <article className="citation-card" key={item.id}><div className="knowledge-card-header"><strong>{item.label}</strong><span className={`review-state ${item.status}`}>{item.status === 'verified' ? '已验证' : item.status === 'needs-review' ? '需复核' : '未检查'}</span></div><p>{item.source}</p><button className="text-button" onClick={onReview}>{item.status === 'verified' ? '查看来源' : '复核引用 →'}</button></article>)}</div>
+function CitationPanel({ items }: { items: readonly CitationItem[] }) {
+  return <div className="inspector-panel-content"><div className="panel-intro"><span className="fixture-tag">FIXTURE / MOCK</span><p>引用状态只描述当前可见来源，不生成未经验证的外部引用。</p></div>{items.map((item) => <article className="citation-card" key={item.id}><div className="knowledge-card-header"><strong>{item.label}</strong><span className={`review-state ${item.status}`}>{item.status === 'verified' ? '已验证' : item.status === 'needs-review' ? '需复核' : '未检查'}</span></div><p>{item.source}</p><span className="muted-label">待接入项目操作</span></article>)}</div>
 }
 
 function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId, onSeek, onEdit, onMoveItem, onSelectOverlay }: { timelineState: EditorState; currentUs: number; selectedWordId: string; selectedOverlayId: string; onSeek: (us: number) => void; onEdit: (action: EditorAction, historyLabel?: string) => void; onMoveItem: (id: string, deltaUs: bigint) => void; onSelectOverlay: (id: string) => void }) {
+  const [scale, setScale] = useState(1)
   const duration = Number(timelineState.durationUs)
   const selectedWord = timelineState.words.find((word) => word.id === selectedWordId)
   const ticks = useMemo(() => Array.from({ length: 11 }, (_, index) => index), [])
@@ -933,7 +1079,7 @@ function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId,
   }
   const selectedRangeLeft = selectedWord ? Number(selectedWord.startUs) / Number(timelineState.durationUs) * 100 : 0
   const selectedRangeWidth = selectedWord ? Number(selectedWord.endUs - selectedWord.startUs) / Number(timelineState.durationUs) * 100 : 0
-  return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线">−</button><span>100%</span><button aria-label="放大时间线">＋</button><button aria-label="时间线设置">⚙</button></div></div><div className="timeline-body"><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && timelineState.items.filter((item) => item.lane === 'main').map((item) => <div key={item.id} className="timeline-clip main-clip" style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }}><span>{item.label}</span><i /><i /><i /><i /></div>)}{lane === 'overlay' && timelineState.items.filter((item) => item.lane === 'overlay').map((item) => <div key={item.id} className={`timeline-clip overlay-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}{lane === 'captions' && <>{timelineState.items.filter((item) => item.lane === 'captions').map((item) => <div key={item.id} className={`timeline-clip caption-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}<div className="caption-dots">••••••••••</div></>}{lane === 'sfx' && <div className="inline-empty timeline-empty-lane">P0 暂无音效</div>}{lane === 'bgm' && <div className="inline-empty timeline-empty-lane">P0 暂无背景音乐</div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${selectedRangeLeft / 100})`, width: `calc((100% - 92px) * ${selectedRangeWidth / 100})` }} /></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">{formatTime(Number(timelineState.durationUs))} 总时长</span></div></section>
+  return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线" onClick={() => setScale((value) => Math.max(1, value / 1.25))} disabled={scale <= 1}>−</button><span>{Math.round(scale * 100)}%</span><button aria-label="放大时间线" onClick={() => setScale((value) => Math.min(4, value * 1.25))} disabled={scale >= 4}>＋</button></div></div><div className="timeline-scroll"><div className="timeline-body" style={{ width: `${scale * 100}%` }}><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && timelineState.items.filter((item) => item.lane === 'main').map((item) => <div key={item.id} className="timeline-clip main-clip" style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }}><span>{item.label}</span><i /><i /><i /><i /></div>)}{lane === 'overlay' && timelineState.items.filter((item) => item.lane === 'overlay').map((item) => <div key={item.id} className={`timeline-clip overlay-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}{lane === 'captions' && <>{timelineState.items.filter((item) => item.lane === 'captions').map((item) => <div key={item.id} className={`timeline-clip caption-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}</>}{lane === 'sfx' && <div className="inline-empty timeline-empty-lane">P0 暂无音效</div>}{lane === 'bgm' && <div className="inline-empty timeline-empty-lane">P0 暂无背景音乐</div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${selectedRangeLeft / 100})`, width: `calc((100% - 92px) * ${selectedRangeWidth / 100})` }} /></div></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">{formatTime(Number(timelineState.durationUs))} 总时长</span></div></section>
 }
 
 function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, onCancel }: { triggerRef: RefObject<HTMLButtonElement | null>; transport?: Transport; projectId: string; onImported: () => Promise<void>; onClose: () => void; onCancel: () => void }) {

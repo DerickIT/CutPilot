@@ -53,6 +53,7 @@ export type Capability =
   | 'get_template_schema'
   | 'get_cleanup_proposals'
   | 'inspect_preview_frame'
+  | 'prepare_playback'
   | 'dispatch_turn'
   | 'export_project'
   | 'get_job'
@@ -242,6 +243,7 @@ export interface JobSnapshot {
 }
 export interface ExportProjectRequest { readonly projectId: string; readonly sourceRevision: bigint }
 export interface ExportProjectResponse { readonly job: JobSnapshot; readonly outputPath: string }
+export interface PlaybackResponse { readonly job: JobSnapshot; readonly url: string }
 export interface GetJobRequest { readonly projectId: string; readonly id: string }
 export interface CancelJobRequest { readonly projectId: string; readonly id: string; readonly baseRevision?: bigint }
 export interface RetryJobRequest { readonly projectId: string; readonly id: string; readonly baseRevision?: bigint }
@@ -263,6 +265,7 @@ export interface Transport {
   inspectPreviewFrame(request: InspectPreviewFrameRequest): Promise<TransportResponse<InspectPreviewFrameResponse>>
   dispatchTurn(request: DispatchTurnRequest): Promise<TransportResponse<DispatchTurnResponse>>
   exportProject?(request: ExportProjectRequest): Promise<TransportResponse<ExportProjectResponse>>
+  preparePlayback?(request: ExportProjectRequest): Promise<TransportResponse<PlaybackResponse>>
   getJob?(request: GetJobRequest): Promise<TransportResponse<JobSnapshot>>
   cancelJob?(request: CancelJobRequest): Promise<TransportResponse<JobSnapshot>>
   retryJob?(request: RetryJobRequest): Promise<TransportResponse<JobSnapshot>>
@@ -300,6 +303,7 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { project_id: string; revision: string; time_us: string })
         case 'dispatch_turn': return WailsService.Service.DispatchTurn(request as Parameters<typeof WailsService.Service.DispatchTurn>[0])
         case 'export_project': return WailsService.Service.ExportProject(request as Parameters<typeof WailsService.Service.ExportProject>[0])
+        case 'prepare_playback': return WailsService.Service.PreparePlayback(request as Parameters<typeof WailsService.Service.PreparePlayback>[0])
         case 'get_job': return WailsService.Service.GetJob(request as { project_id: string; id: string })
         case 'cancel_job': return WailsService.Service.CancelJob(request as { project_id: string; id: string; base_revision?: string })
         case 'retry_job': return WailsService.Service.RetryJob(request as { project_id: string; id: string; base_revision?: string })
@@ -638,6 +642,11 @@ function decodeExportProject(value: unknown): ExportProjectResponse {
   return { job: decodeJobSnapshot(response.job), outputPath: requiredString(response.output_path, 'export_project.output_path') }
 }
 
+function decodePlayback(value: unknown): PlaybackResponse {
+  const response = objectRecord(value, 'playback')
+  return { job: decodeJobSnapshot(response.job), url: requiredString(response.url, 'playback.url') }
+}
+
 function decodeArtifactCurrent(value: unknown): { readonly current: boolean } {
   const response = objectRecord(value, 'artifact current')
   return { current: requiredBoolean(response.current, 'artifact_current.current') }
@@ -704,8 +713,12 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
       project_id: request.projectId,
       source_revision: encodeUint64(request.sourceRevision, 'source_revision'),
     }, decodeExportProject),
+    preparePlayback: (request) => call('prepare_playback', {
+      project_id: request.projectId,
+      source_revision: encodeUint64(request.sourceRevision, 'source_revision'),
+    }, decodePlayback),
     getJob: (request) => call('get_job', { project_id: request.projectId, id: request.id }, decodeJobSnapshot),
-    cancelJob: (request) => call('cancel_job', { project_id: request.projectId, id: request.id }, decodeJobSnapshot),
+    cancelJob: (request) => call('cancel_job', { project_id: request.projectId, id: request.id, ...(request.baseRevision === undefined ? {} : { base_revision: encodeUint64(request.baseRevision, 'base_revision') }) }, decodeJobSnapshot),
     retryJob: (request) => call('retry_job', { project_id: request.projectId, id: request.id, ...(request.baseRevision === undefined ? {} : { base_revision: encodeUint64(request.baseRevision, 'base_revision') }) }, decodeJobSnapshot),
     artifactCurrent: (request) => call('artifact_current', { project_id: request.projectId, id: request.id, source_revision: encodeUint64(request.sourceRevision, 'source_revision') }, decodeArtifactCurrent),
     importProject: (request) => call('import_project', {

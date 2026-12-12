@@ -38,14 +38,7 @@ P0 不包含自动 ASR、SRT/VTT、知识点、引用台账、AI 场景规划、
 - Wails facade、生成的 TypeScript bindings 和 wire validation；
 - render plan、SRT 生成和固定 FFmpeg argv。
 
-仍然阻塞 P0 用户闭环的部分：
-
-- 前端真实文件和 transcript 输入；
-- 干净的单视频项目创建/导入生命周期；
-- 前端转写编辑和 ripple 删除 Turn；
-- FFmpeg 对 retained segments 的真实 trim/concat；
-- preview/export executor、job cancel/retry；
-- Wails 关闭/重开和 Windows clean-install 验收。
+前端已接入文件选择、转写编辑、源区间删除、撤销与重做、预览和导出任务。真实 Service 与 FFmpeg 的导入、编辑、删除、预览、导出和项目重开流程已有验证记录。Windows 窗口内的完整操作流程仍需验证，包括文件选择器、音视频播放、取消和重试以及关闭重开。
 
 fixture、fake runner、timer simulation 和 `preview_unavailable` 都不算真实 P0 能力。
 

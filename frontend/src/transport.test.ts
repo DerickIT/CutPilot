@@ -155,4 +155,34 @@ describe('injected transport and fixture fallback', () => {
     expect(response.data?.durationUs).toBe(10_000_000n)
     await expect(createTransport().findWords({ query: '课' })).resolves.toMatchObject({ ok: true, data: { words: expect.any(Array) } })
   })
+
+  it('encodes playback revision and decodes its job and same-origin media URL', async () => {
+    const invoker: TransportInvoker = {
+      invoke(capability, request) {
+        expect(capability).toBe('prepare_playback')
+        expect(request).toEqual({ project_id: 'p1', source_revision: '9007199254740993' })
+        return {
+          ok: true,
+          data: {
+            job: {
+              project_id: 'p1', id: 'playback-r1', identity: 'render:1', kind: 'playback',
+              source_revision: '9007199254740993', status: 'running', progress: 0, retry_count: 0,
+            },
+            url: '/media/playback?id=playback-r1&revision=9007199254740993',
+          },
+        }
+      },
+    }
+
+    await expect(createTransport({ invoker }).preparePlayback?.({ projectId: 'p1', sourceRevision: 9007199254740993n })).resolves.toEqual({
+      ok: true,
+      data: {
+        job: {
+          projectId: 'p1', id: 'playback-r1', identity: 'render:1', kind: 'playback',
+          sourceRevision: 9007199254740993n, status: 'running', progress: 0, retryCount: 0,
+        },
+        url: '/media/playback?id=playback-r1&revision=9007199254740993',
+      },
+    })
+  })
 })
