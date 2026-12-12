@@ -62,7 +62,8 @@ function App({ transport }: AppProps) {
   const [sourceRangeEnd, setSourceRangeEnd] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState(initialProjection.templates[0]?.id ?? '')
   const [templateFilter, setTemplateFilter] = useState('全部')
-  const [showImport, setShowImport] = useState(true)
+  const [showImport, setShowImport] = useState(transport === undefined)
+  const isImportWelcome = transport !== undefined && loadState === 'ready' && !hasMainMedia
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [exportOutputPath, setExportOutputPath] = useState('')
@@ -860,6 +861,17 @@ function App({ transport }: AppProps) {
     if (nextStep === 'scenes') setActiveTab('scenes')
   }
 
+  if (isImportWelcome) {
+    return <ImportWelcome transport={activeTransport} projectId={projection.projectId} onImported={async () => {
+      const refreshed = await refreshProjectAndHistory()
+      setSelectedWordId(refreshed.words[0]?.id ?? '')
+      setWordDraft(refreshed.words[0]?.text ?? '')
+      setSelectedOverlayId(refreshed.items.find((item) => item.lane === 'overlay')?.id ?? '')
+      setSelectedTemplate(refreshed.templates[0]?.id ?? '')
+      setLoadState('ready')
+    }} />
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1080,6 +1092,98 @@ function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId,
   const selectedRangeLeft = selectedWord ? Number(selectedWord.startUs) / Number(timelineState.durationUs) * 100 : 0
   const selectedRangeWidth = selectedWord ? Number(selectedWord.endUs - selectedWord.startUs) / Number(timelineState.durationUs) * 100 : 0
   return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线" onClick={() => setScale((value) => Math.max(1, value / 1.25))} disabled={scale <= 1}>−</button><span>{Math.round(scale * 100)}%</span><button aria-label="放大时间线" onClick={() => setScale((value) => Math.min(4, value * 1.25))} disabled={scale >= 4}>＋</button></div></div><div className="timeline-scroll"><div className="timeline-body" style={{ width: `${scale * 100}%` }}><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && timelineState.items.filter((item) => item.lane === 'main').map((item) => <div key={item.id} className="timeline-clip main-clip" style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }}><span>{item.label}</span><i /><i /><i /><i /></div>)}{lane === 'overlay' && timelineState.items.filter((item) => item.lane === 'overlay').map((item) => <div key={item.id} className={`timeline-clip overlay-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}{lane === 'captions' && <>{timelineState.items.filter((item) => item.lane === 'captions').map((item) => <div key={item.id} className={`timeline-clip caption-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}</>}{lane === 'sfx' && <div className="inline-empty timeline-empty-lane">P0 暂无音效</div>}{lane === 'bgm' && <div className="inline-empty timeline-empty-lane">P0 暂无背景音乐</div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${selectedRangeLeft / 100})`, width: `calc((100% - 92px) * ${selectedRangeWidth / 100})` }} /></div></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">{formatTime(Number(timelineState.durationUs))} 总时长</span></div></section>
+}
+
+function ImportWelcome({ transport, projectId, onImported }: { transport: Transport; projectId: string; onImported: () => Promise<void> }) {
+  const [videoPath, setVideoPath] = useState('')
+  const [transcriptPath, setTranscriptPath] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [retry, setRetry] = useState<'video' | 'transcript' | 'import' | 'refresh'>('import')
+  const videoGeneration = useRef(0)
+  const transcriptGeneration = useRef(0)
+  const displayName = (path: string) => path.split(/[\\/]/).pop() || ''
+
+  const choose = async (kind: 'video' | 'transcript') => {
+    const generation = kind === 'video' ? ++videoGeneration.current : ++transcriptGeneration.current
+    setError('')
+    try {
+      const selectFile = kind === 'video' ? transport.selectMediaFile : transport.selectTranscriptFile
+      if (!selectFile) throw new Error('当前 transport 不支持本地文件选择。')
+      const response = await selectFile()
+      const current = kind === 'video' ? videoGeneration.current : transcriptGeneration.current
+      if (generation !== current) return
+      if (!response.ok || !response.data) {
+        if (response.error?.code !== 'selection_cancelled') {
+          setError(formatTransportError(response.error, '文件选择失败，请重试。'))
+          setRetry(kind)
+        }
+        return
+      }
+      if (kind === 'video') setVideoPath(response.data.path)
+      else setTranscriptPath(response.data.path)
+      setRetry('import')
+    } catch (cause: unknown) {
+      const current = kind === 'video' ? videoGeneration.current : transcriptGeneration.current
+      if (generation === current) {
+        setError(cause instanceof Error ? cause.message : '文件选择失败，请重试。')
+        setRetry(kind)
+      }
+    }
+  }
+
+  const startImport = async () => {
+    if (!transport.importProjectFiles || !videoPath || !transcriptPath || busy) return
+    setBusy(true)
+    setError('')
+    setRetry('import')
+    try {
+      const response = await transport.importProjectFiles({ projectId, videoPath, transcriptPath })
+      if (!response.ok) throw new Error(formatTransportError(response.error, '导入失败，请检查视频和 timed JSON。'))
+      try {
+        await onImported()
+      } catch (cause: unknown) {
+        setRetry('refresh')
+        throw new Error(`导入已完成，但项目刷新失败：${cause instanceof Error ? cause.message : '请重试刷新。'}`)
+      }
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : '导入失败，请检查视频和 timed JSON。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const retryLastAction = () => {
+    if (retry === 'video') void choose('video')
+    else if (retry === 'transcript') void choose('transcript')
+    else if (retry === 'refresh') void onImported().catch((cause: unknown) => setError(`项目刷新失败：${cause instanceof Error ? cause.message : '请重试。'}`))
+    else void startImport()
+  }
+
+  return <main className="import-welcome">
+    <header className="welcome-header"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><div><strong>CutPilot</strong><span className="brand-subtitle">本地视频工作室</span></div></div><span className="offline-pill"><span className="status-dot" />本地处理 · 不自动上传</span></header>
+    <section className="welcome-content" aria-labelledby="welcome-title">
+      <p className="overline">新建剪辑项目</p>
+      <h1 id="welcome-title">开始剪辑你的口播视频</h1>
+      <p className="welcome-description">选择本地视频和带时间戳的 JSON 转写，导入后即可校对文字、剪掉片段并导出。</p>
+      <div className="welcome-files">
+        <section className="welcome-file" aria-label="视频文件">
+          <div className="welcome-file-icon video-icon" aria-hidden="true">▶</div>
+          <div className="welcome-file-info"><strong>视频</strong><span>{videoPath ? displayName(videoPath) : '支持 MP4、MOV、MKV、AVI'}</span></div>
+          <button className="secondary-button" onClick={() => void choose('video')} disabled={busy}>{videoPath ? '更换视频' : '选择视频…'}</button>
+        </section>
+        <section className="welcome-file" aria-label="timed JSON 转写文件">
+          <div className="welcome-file-icon json-icon" aria-hidden="true">{ }</div>
+          <div className="welcome-file-info"><strong>timed JSON 转写</strong><span>{transcriptPath ? displayName(transcriptPath) : '需要包含 words 和微秒时间戳'}</span></div>
+          <button className="secondary-button" onClick={() => void choose('transcript')} disabled={busy}>{transcriptPath ? '更换转写' : '选择 JSON…'}</button>
+        </section>
+      </div>
+      {error && <div className="welcome-error" role="alert"><span>{error}</span><button className="text-button" onClick={retryLastAction}>{retry === 'video' ? '重试选择视频' : retry === 'transcript' ? '重试选择转写' : retry === 'refresh' ? '重试刷新' : '重试导入'}</button></div>}
+      <button className="primary-button welcome-submit" disabled={busy || !videoPath || !transcriptPath} onClick={() => void startImport()}>{busy ? '正在导入并校验…' : '开始导入视频'}</button>
+      <p className="welcome-privacy">视频和转写只在本机处理。文件不会自动上传。</p>
+    </section>
+    <footer className="welcome-footer"><span>导入完成后可修改转写、删除片段、预览并导出</span><span>MP4 · MOV · MKV · AVI&nbsp;&nbsp; / &nbsp;&nbsp;Timed JSON</span></footer>
+  </main>
 }
 
 function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, onCancel }: { triggerRef: RefObject<HTMLButtonElement | null>; transport?: Transport; projectId: string; onImported: () => Promise<void>; onClose: () => void; onCancel: () => void }) {

@@ -35,7 +35,6 @@ describe('fixture editor workflow', () => {
   it('searches across transcript word boundaries and restores the full transcript', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await user.type(screen.getByRole('searchbox', { name: '搜索转写' }), '大家好')
     expect(screen.getByRole('button', { name: '选择转写词 大' })).toBeVisible()
     expect(screen.queryByRole('button', { name: '选择转写词 欢' })).not.toBeInTheDocument()
@@ -67,10 +66,11 @@ describe('fixture editor workflow', () => {
       history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
     } as unknown as Transport
     render(<App transport={transport} />)
-    expect(await screen.findByText('当前项目还没有媒体，请先从导入向导选择视频和 timed JSON。')).toBeVisible()
-    expect(screen.queryByText('知识点')).not.toBeInTheDocument()
-    expect(screen.queryByText('引用状态')).not.toBeInTheDocument()
-    expect(screen.getByText('尚未导入转写。请点击顶部“导入”选择 timed JSON。')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })).toBeVisible()
+    expect(screen.getByRole('main')).toHaveClass('import-welcome')
+    expect(screen.getByRole('button', { name: '开始导入视频' })).toBeDisabled()
+    expect(screen.queryByRole('dialog', { name: /导入你的第一段素材/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '识别模式' })).not.toBeInTheDocument()
   })
 
   it('does not show fixture artwork when a real preview frame fails', async () => {
@@ -89,9 +89,9 @@ describe('fixture editor workflow', () => {
   it('requests a real preview frame after the transport projection becomes ready', async () => {
     let previewCalls = 0
     const transport = {
-      projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
-      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'media-project', revision: 0n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [{ id: 'w1', source: { startUs: 0n, endUs: 500_000n }, text: '你好' }] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'c1', assetId: 'a1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
       searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
       getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
       inspectPreviewFrame: async () => {
@@ -115,13 +115,10 @@ describe('fixture editor workflow', () => {
       exportProject: async () => { throw new Error('empty project must not export') },
     } as unknown as Transport
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: /04 预览/ }))
-    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
-    expect(screen.getByText('请先导入视频，再继续预览或导出。')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
-    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
-    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
-    expect(screen.getByText('请先导入视频，再开始导出。')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '开始导入视频' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /04 预览/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导出视频 ↗' })).not.toBeInTheDocument()
   })
 
   it('does not show fixture transcript while the real transport is loading', async () => {
@@ -138,6 +135,40 @@ describe('fixture editor workflow', () => {
     expect(screen.queryByRole('button', { name: '选择转写词 大' })).not.toBeInTheDocument()
     expect(screen.getByText('正在从 transport 加载项目 projection…')).toBeVisible()
     resolveSummary?.({ ok: true, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
+  })
+
+  it('starts the editor after importing both local files from the welcome screen', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    const importedPaths: string[] = []
+    let hasImported = false
+    const transport = {
+      ...fixtureTransport,
+      projectSummary: async () => ({ ok: true as const, data: hasImported
+        ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 }
+        : { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: hasImported ? [{ id: 'w1', source: { startUs: 0n, endUs: 500_000n }, text: '你好' }] : [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: hasImported ? [{ id: 'c1', assetId: 'a1', source: { startUs: 0n, endUs: 2_000_000n } }] : [], overlays: [] } }),
+      selectMediaFile: async () => ({ ok: true as const, data: { path: 'D:/素材/口播.mp4' } }),
+      selectTranscriptFile: async () => ({ ok: true as const, data: { path: 'D:/素材/转写.json' } }),
+      importProjectFiles: async (request: NonNullable<Transport['importProjectFiles']> extends (value: infer T) => unknown ? T : never) => {
+        importedPaths.push(request.videoPath, request.transcriptPath)
+        hasImported = true
+        return { ok: true as const, data: { projectId: 'empty', revision: 1n, assetId: 'asset-1', durationUs: 2_000_000n, wordCount: 1 } }
+      },
+    } as unknown as Transport
+    transport.projectSummary = async () => hasImported
+      ? { ok: true as const, data: { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 } }
+      : { ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }
+    render(<App transport={transport} />)
+    await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })
+    await user.click(screen.getByRole('button', { name: '选择视频…' }))
+    await user.click(screen.getByRole('button', { name: '选择 JSON…' }))
+    expect(screen.getByRole('button', { name: '开始导入视频' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '开始导入视频' }))
+    expect(await screen.findByText('PROJECT / READY')).toBeVisible()
+    expect(importedPaths).toEqual(['D:/素材/口播.mp4', 'D:/素材/转写.json'])
+    expect(screen.queryByRole('heading', { name: '开始剪辑你的口播视频' })).not.toBeInTheDocument()
   })
 
   it('shows a visible transport projection load error', async () => {
@@ -184,6 +215,7 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
     await user.click(screen.getByRole('button', { name: '浏览视频' }))
     await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
     await user.click(screen.getByRole('button', { name: '开始导入 →' }))
@@ -211,6 +243,7 @@ describe('fixture editor workflow', () => {
     }
 
     render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
     await user.click(screen.getByRole('button', { name: '浏览视频' }))
     await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
     await user.click(screen.getByRole('button', { name: '开始导入 →' }))
@@ -243,6 +276,7 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
     await user.click(screen.getByRole('button', { name: '浏览视频' }))
     await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
     await user.click(screen.getByRole('button', { name: '开始导入 →' }))
@@ -263,6 +297,7 @@ describe('fixture editor workflow', () => {
       importProjectFiles: async () => { throw new Error('Wails bridge disconnected') },
     }
     render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
     await user.click(screen.getByRole('button', { name: '浏览视频' }))
     await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
     await user.click(screen.getByRole('button', { name: '开始导入 →' }))
@@ -288,6 +323,7 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
     await user.click(screen.getByRole('button', { name: '浏览视频' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('video picker bridge disconnected')
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
@@ -382,7 +418,6 @@ describe('fixture editor workflow', () => {
       },
     } as unknown as Transport
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     expect(screen.getByText('00:02 总时长')).toBeVisible()
     await user.click(screen.getByLabelText('源区间开始微秒'))
@@ -404,7 +439,6 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('TRANSPORT / PROJECTION')
     await user.click(screen.getByRole('button', { name: '选择转写词 欢' }))
     await user.click(screen.getByRole('button', { name: '删除所选词并 ripple 拼接' }))
@@ -454,7 +488,6 @@ describe('fixture editor workflow', () => {
     } as unknown as Transport
 
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     await user.click(screen.getByRole('button', { name: '选择转写词 你好' }))
     const editor = screen.getByRole('textbox', { name: '编辑选中词' })
@@ -491,7 +524,6 @@ describe('fixture editor workflow', () => {
       getJob: async () => { pollCalls += 1; return { ok: true as const, data: completedJob } },
     }
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     await user.click(screen.getByRole('button', { name: '播放预览' }))
     const video = await screen.findByLabelText('真实播放预览')
@@ -520,7 +552,6 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
     await user.click(await screen.findByRole('button', { name: '取消' }))
@@ -552,7 +583,6 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
     expect(await screen.findByText('导出完成，但输出 artifact 未通过 current 校验。')).toBeVisible()
@@ -589,7 +619,6 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
     expect(await screen.findByRole('button', { name: '重试导出 ↻' })).toBeVisible()
@@ -622,7 +651,6 @@ describe('fixture editor workflow', () => {
       },
     }
     render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
     await screen.findByText('PROJECT / READY')
     await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
     await user.click(await screen.findByRole('button', { name: '重试导出 ↻' }))
