@@ -22,35 +22,23 @@ CutPilot 是面向中文教育内容创作者的 Windows 桌面视频粗剪工�
 
 ## 当前版本边界
 
-P0 支持一个主视频资产、本地处理、严格 timed JSON、转写文字修改、源区间 ripple 删除、SQLite 项目持久化、revision/Turn、预览和本地导出。
+P0 支持一个固定本地主视频项目、严格 timed JSON、文字修订、ripple 删除、SQLite 持久化、撤销/重做、真实 PNG 单帧预览、基于当前 revision 导出产物的音视频播放和本地导出。
 
-P0 不包含自动 ASR、SRT/VTT、知识点、引用台账、AI 场景规划、Remotion、云端 TTS、多机位、多素材自由编辑、完整专业 NLE 和云端渲染。
+首个可交付版本不含自动 ASR、SRT/VTT、知识点/引用审核、AI 章节规划、Remotion、云端 TTS、多素材和专业 NLE。项目列表/新建项目、另存为、源媒体 relink 和运行任务重启恢复也不在当前范围内。
 
 产品需求见 [`docs/产品需求-P0.md`](docs/产品需求-P0.md)，架构和详细设计见 [`docs/架构与详细设计-P0.md`](docs/架构与详细设计-P0.md)，当前状态见 [`docs/交付状态与验收矩阵.md`](docs/交付状态与验收矩阵.md)。
 
-## 当前实现状态
+## 当前实现与交付状态
 
-已经具备真实代码基础的部分：
+项目已实现单视频导入、严格 timed JSON、转写修改、源区间 ripple 删除、SQLite 持久化撤销/重做、PNG 单帧预览、基于当前 revision 导出 MP4 的播放接口，以及本地 FFmpeg 导出。完整 MP4 预览需等待当前 revision 导出完成；Windows WebView2 媒体解码与完整桌面流程仍待验收。未接入的知识点、引用和 AI 建议属于后续需求。
 
-- Go 规范编辑域、Op/Turn、revision、inverse、ripple mapping；
-- SQLite 项目、snapshot、Turn 和 digest 校验；
-- 本地文件校验、SHA-256、ffprobe 边界和严格 timed JSON；
-- Wails facade、生成的 TypeScript bindings 和 wire validation；
-- render plan、SRT 生成和固定 FFmpeg argv。
+真实媒体 Service 验收记录见 [`docs/verification/p0-2026-12-11/real-flow.md`](docs/verification/p0-2026-12-11/real-flow.md)，覆盖 Unicode 路径导入、1 秒 ripple、PNG、MP4 和 Service 关闭重开，不覆盖 Windows GUI 操作。
 
-前端已接入文件选择、转写编辑、源区间删除、撤销与重做、预览和导出任务。真实 Service 与 FFmpeg 的导入、编辑、删除、预览、导出和项目重开流程已有验证记录。Windows 窗口内的完整操作流程仍需验证，包括文件选择器、音视频播放、取消和重试以及关闭重开。
-
-fixture、fake runner、timer simulation 和 `preview_unavailable` 都不算真实 P0 能力。
+当前交付阻塞是 Windows 桌面端完整用户流程：系统选择器导入 Unicode 视频和 timed JSON、编辑与 8 秒 ripple、播放同步、导出取消/失败/重试、桌面关闭重开和 clean-user-config 验收。逐项状态和验收步骤见 [`docs/交付状态与验收矩阵.md`](docs/交付状态与验收矩阵.md)。这些桌面步骤通过前，产品保持未完成状态。
 
 ## 架构原则
 
-- Go `domain.State` 是规范项目状态的唯一来源。
-- React 只维护交互状态和服务端 projection。
-- 所有编辑经过类型化 `Op` 和原子 `Turn`。
-- 时间使用有符号微秒，范围使用 `[start,end)`。
-- 源时间和时间线时间分离；媒体和字幕共享同一份 mapping。
-- FFmpeg 由 Go 直接以参数数组启动，不经过 shell。
-- 本地媒体默认不上传。
+Go `domain.State` 是规范项目状态的唯一来源。React 维护交互状态和服务端 projection；所有持久化编辑经过类型化 `Op` 和原子 `Turn`。时间使用有符号微秒，范围使用 `[start,end)`。媒体和字幕共享 source-to-timeline mapping；FFmpeg 通过参数数组启动，不经过 shell。本地媒体默认不上传。
 
 ## 目录
 
