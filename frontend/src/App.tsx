@@ -77,6 +77,7 @@ function App({ transport }: AppProps) {
   const exportTimers = useRef<number[]>([])
   const exportJobId = useRef<string | null>(null)
   const exportPollGeneration = useRef(0)
+  const exportSourceRevision = useRef<bigint | null>(null)
   const previewRequest = useRef(0)
   const busyTimer = useRef<number | null>(null)
   const importTriggerRef = useRef<HTMLButtonElement>(null)
@@ -400,6 +401,29 @@ function App({ transport }: AppProps) {
     exportTimers.current = []
   }
 
+  const completeRealExport = async (jobId: string, sourceRevision: bigint, outputPath: string) => {
+    if (activeTransport.artifactCurrent) {
+      try {
+        const current = await activeTransport.artifactCurrent({ projectId: projection.projectId, id: jobId, sourceRevision })
+        if (!current.ok || !current.data?.current) {
+          setExportStatus('failed')
+          setExportRetryAvailable(false)
+          setNotice({ tone: 'error', text: current.ok ? '导出完成，但输出 artifact 未通过 current 校验。' : `导出完成，但 artifact current 校验失败：${formatTransportError(current.error, '输出未通过 current 校验。')}` })
+          return false
+        }
+      } catch (error: unknown) {
+        setExportStatus('failed')
+        setExportRetryAvailable(false)
+        setNotice({ tone: 'error', text: `导出完成，但 artifact current 校验失败：${error instanceof Error ? error.message : '输出未通过 current 校验。'}` })
+        return false
+      }
+    }
+    setExportStatus('completed')
+    setExportRetryAvailable(false)
+    setNotice({ tone: 'success', text: `导出完成：${outputPath}` })
+    return true
+  }
+
   const simulateExport = () => {
     clearExportTimers()
     setExportStatus('running')
@@ -428,6 +452,8 @@ function App({ transport }: AppProps) {
     }
     clearExportTimers()
     const generation = ++exportPollGeneration.current
+    const sourceRevision = projection.revision
+    exportSourceRevision.current = sourceRevision
     exportJobId.current = null
     setExportStatus('running')
     setExportRetryAvailable(false)
@@ -435,7 +461,7 @@ function App({ transport }: AppProps) {
     setExportOutputPath('')
     setExportProgress(0)
     try {
-      const response = await activeTransport.exportProject({ projectId: projection.projectId, sourceRevision: projection.revision })
+      const response = await activeTransport.exportProject({ projectId: projection.projectId, sourceRevision })
       if (!response.ok || !response.data) {
         setExportStatus('failed')
         setExportRetryAvailable(false)
@@ -458,15 +484,11 @@ function App({ transport }: AppProps) {
         setExportProgress(snapshot.progress)
       }
       if (snapshot.status === 'completed') {
-        setExportStatus('completed')
-        setExportRetryAvailable(false)
-        setNotice({ tone: 'success', text: `导出完成：${outputPath}` })
-        exportJobId.current = null
+        if (await completeRealExport(snapshot.id, sourceRevision, outputPath)) exportJobId.current = null
       } else if (snapshot.status === 'cancelled') {
         setExportStatus('cancelled')
         setExportRetryAvailable(true)
         setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
-        exportJobId.current = null
       } else {
         setExportStatus('failed')
         setExportRetryAvailable(Boolean(snapshot.failure?.retryable))
@@ -474,7 +496,8 @@ function App({ transport }: AppProps) {
       }
     } catch (error: unknown) {
       setExportStatus('failed')
-      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '导出任务失败。' })
+      setExportRetryAvailable(Boolean(exportJobId.current))
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '导出任务失败。可以重试。' })
     } finally {
       setIsExporting(false)
     }
@@ -484,6 +507,7 @@ function App({ transport }: AppProps) {
     if (transport === undefined || !activeTransport.retryJob || !exportRetryAvailable || !exportJobId.current || isExporting) return
     const jobId = exportJobId.current
     const generation = ++exportPollGeneration.current
+    const sourceRevision = exportSourceRevision.current ?? projection.revision
     setExportStatus('running')
     setExportRetryAvailable(false)
     setIsExporting(true)
@@ -498,6 +522,8 @@ function App({ transport }: AppProps) {
       }
       setNotice({ tone: 'info', text: '导出任务已重新排队。' })
       let snapshot = response.data
+      exportJobId.current = snapshot.id
+      setExportProgress(snapshot.progress)
       while (snapshot.status !== 'completed' && snapshot.status !== 'failed' && snapshot.status !== 'cancelled') {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 250))
         if (generation !== exportPollGeneration.current) return
@@ -507,15 +533,11 @@ function App({ transport }: AppProps) {
         setExportProgress(snapshot.progress)
       }
       if (snapshot.status === 'completed') {
-        setExportStatus('completed')
-        setExportRetryAvailable(false)
-        setNotice({ tone: 'success', text: `导出完成：${exportOutputPath}` })
-        exportJobId.current = null
+        if (await completeRealExport(snapshot.id, sourceRevision, exportOutputPath)) exportJobId.current = null
       } else if (snapshot.status === 'cancelled') {
         setExportStatus('cancelled')
         setExportRetryAvailable(true)
         setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
-        exportJobId.current = null
       } else {
         setExportStatus('failed')
         setExportRetryAvailable(Boolean(snapshot.failure?.retryable))
@@ -523,7 +545,8 @@ function App({ transport }: AppProps) {
       }
     } catch (error: unknown) {
       setExportStatus('failed')
-      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '导出重试失败。' })
+      setExportRetryAvailable(Boolean(exportJobId.current))
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : '导出重试失败。可以重试。' })
     } finally {
       setIsExporting(false)
     }
@@ -764,7 +787,7 @@ function App({ transport }: AppProps) {
 
       <Timeline timelineState={timelineState} currentUs={currentUs} selectedWordId={selectedWordId} selectedOverlayId={selectedOverlayId} onSeek={seek} onEdit={dispatchProjectTimeline} onMoveItem={moveTimelineItem} onSelectOverlay={(id) => { setSelectedOverlayId(id); setStep('scenes') }} />
 
-      <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={undo}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={redo}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button ref={importTriggerRef} className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => void (exportRetryAvailable && transport !== undefined ? retryExport() : exportProject())} disabled={isExporting}>{isExporting ? <><span>导出中 {exportProgress}%</span><span className="sr-only" role="progressbar" aria-label="导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportProgress}>{exportProgress}%</span></> : exportRetryAvailable && transport !== undefined ? '重试导出 ↻' : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={() => void cancelExport()}>取消</button>}{exportOutputPath && !isExporting && <span className="export-output" role="status">输出：{exportOutputPath}</span>}</div></footer>
+      <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={undo}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={redo}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button ref={importTriggerRef} className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => void (exportRetryAvailable && transport !== undefined ? retryExport() : exportProject())} disabled={isExporting}>{isExporting ? <><span>导出中 {exportProgress}%</span><span className="sr-only" role="progressbar" aria-label="导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportProgress}>{exportProgress}%</span></> : exportRetryAvailable && transport !== undefined ? '重试导出 ↻' : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={() => void cancelExport()}>取消</button>}{exportOutputPath && exportStatus === 'completed' && !isExporting && <span className="export-output" role="status">输出：{exportOutputPath}</span>}</div></footer>
 
       {showImport && <ImportDialog
         triggerRef={importTriggerRef}

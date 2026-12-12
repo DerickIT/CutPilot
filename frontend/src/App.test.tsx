@@ -272,4 +272,49 @@ describe('fixture editor workflow', () => {
     })
     expect(BigInt(turn?.ops[0].source?.end_us ?? '0')).toBeGreaterThan(BigInt(turn?.ops[0].source?.start_us ?? '0'))
   })
+  it('rejects a completed export when its artifact is not current', async () => {
+    const user = userEvent.setup()
+    let currentRequest: { projectId: string; id: string; sourceRevision: bigint } | undefined
+    const fixtureTransport = createFixtureTransport()
+    const job = { projectId: 'fixture-project', id: 'export-not-current', identity: 'export-not-current', kind: 'export', sourceRevision: 1n, status: 'completed', progress: 100, retryCount: 0 }
+    const transport: Transport = {
+      ...fixtureTransport,
+      exportProject: async () => ({ ok: true as const, data: { job, outputPath: 'C:\\exports\\cutpilot.mp4' } }),
+      getJob: async () => ({ ok: true as const, data: job }),
+      artifactCurrent: async (request) => {
+        currentRequest = request
+        return { ok: true as const, data: { current: false } }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
+    expect(await screen.findByText('导出完成，但输出 artifact 未通过 current 校验。')).toBeVisible()
+    expect(currentRequest).toEqual({ projectId: 'fixture-project', id: 'export-not-current', sourceRevision: 1n })
+    expect(screen.queryByText(/输出：C:\\exports\\cutpilot\.mp4/)).toBeNull()
+  })
+
+  it('retains a cancelled real export job for retry', async () => {
+    const user = userEvent.setup()
+    let retriedId = ''
+    const fixtureTransport = createFixtureTransport()
+    const job = { projectId: 'fixture-project', id: 'export-cancelled', identity: 'export-cancelled', kind: 'export', sourceRevision: 1n, status: 'cancelled', progress: 12, retryCount: 0 }
+    const transport: Transport = {
+      ...fixtureTransport,
+      exportProject: async () => ({ ok: true as const, data: { job, outputPath: 'C:\\exports\\cutpilot.mp4' } }),
+      getJob: async () => ({ ok: true as const, data: job }),
+      retryJob: async ({ id }) => {
+        retriedId = id
+        return { ok: true as const, data: job }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
+    await user.click(await screen.findByRole('button', { name: '重试导出 ↻' }))
+    expect(retriedId).toBe('export-cancelled')
+    expect(screen.getByRole('button', { name: '重试导出 ↻' })).toBeVisible()
+  })
 })
