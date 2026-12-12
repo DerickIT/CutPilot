@@ -31,6 +31,16 @@ func TestParseJSONRejectsTrailingUnknownAndInvalidRanges(t *testing.T) {
 	}
 }
 
+func TestReadBoundedRejectsOversizeInput(t *testing.T) {
+	if _, err := ReadBounded(strings.NewReader(strings.Repeat("x", MaxBytes+1))); err == nil {
+		t.Fatal("accepted oversized reader input")
+	}
+	data, err := ReadBounded(strings.NewReader(`{"words":[]}`))
+	if err != nil || string(data) != `{"words":[]}` {
+		t.Fatalf("ReadBounded = %q, %v", data, err)
+	}
+}
+
 func TestParseJSONRejectsOversizeAndOutOfBounds(t *testing.T) {
 	if _, err := ParseJSON([]byte(strings.Repeat("x", MaxBytes+1)), 10); err == nil {
 		t.Fatal("accepted oversized transcript")

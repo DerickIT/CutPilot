@@ -350,9 +350,14 @@ type importProjectFilesRequest struct {
 }
 
 func (s *Service) ImportProjectFiles(request importProjectFilesRequest) importProjectEnvelope {
-	data, err := os.ReadFile(request.TranscriptPath)
+	file, err := os.Open(request.TranscriptPath)
 	if err != nil {
 		return importProjectEnvelope{Error: &wireError{Code: "transcript_unavailable", Path: "transcript_path", Message: "timed transcript file is unavailable"}}
+	}
+	defer file.Close()
+	data, err := transcript.ReadBounded(file)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "transcript_invalid", Path: "transcript_path", Message: err.Error()}}
 	}
 	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: data})
 }

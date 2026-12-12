@@ -6,10 +6,12 @@ import (
 	"context"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"example.com/cutpilot/internal/domain"
 	"example.com/cutpilot/internal/media"
+	"example.com/cutpilot/internal/transcript"
 )
 
 type importProbeRunner struct{}
@@ -81,6 +83,24 @@ func TestImportProjectFilesReportsMissingTranscriptWithoutMutatingState(t *testi
 	}
 	if service.project.Revision != 0 || !reflect.DeepEqual(service.project.State, before) {
 		t.Fatalf("missing transcript mutated project = revision %d state %#v", service.project.Revision, service.project.State)
+	}
+}
+
+func TestImportProjectFilesRejectsOversizeTranscriptWithoutMutatingState(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	before := service.project.State.Clone()
+	path := t.TempDir() + string(os.PathSeparator) + "oversize.json"
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", transcript.MaxBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response := service.ImportProjectFiles(importProjectFilesRequest{
+		ProjectID: "fixture-project", VideoPath: videoPath, TranscriptPath: path,
+	})
+	if response.OK || response.Error == nil || response.Error.Code != "transcript_invalid" || response.Error.Path != "transcript_path" {
+		t.Fatalf("oversize transcript response = %#v", response)
+	}
+	if service.project.Revision != 0 || !reflect.DeepEqual(service.project.State, before) {
+		t.Fatalf("oversize transcript mutated project = revision %d state %#v", service.project.Revision, service.project.State)
 	}
 }
 

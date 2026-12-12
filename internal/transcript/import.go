@@ -31,6 +31,19 @@ type timedWord struct {
 	EndUS   int64  `json:"end_us"`
 }
 
+// ReadBounded reads at most MaxBytes plus one byte so callers can reject
+// oversized files before retaining an unbounded input in memory.
+func ReadBounded(reader io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, MaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: input could not be read", ErrInvalid)
+	}
+	if len(data) == 0 || len(data) > MaxBytes {
+		return nil, fmt.Errorf("%w: file size is empty or exceeds limit", ErrInvalid)
+	}
+	return data, nil
+}
+
 // ParseJSON accepts exactly one strict JSON object with a words array. IDs are
 // generated deterministically from input order when omitted.
 func ParseJSON(data []byte, duration domain.US) ([]domain.Word, error) {
@@ -50,7 +63,7 @@ func ParseJSON(data []byte, duration domain.US) ([]domain.Word, error) {
 		}
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	if document.Words == nil || len(document.Words) == 0 || len(document.Words) > MaxWords {
+	if len(document.Words) == 0 || len(document.Words) > MaxWords {
 		return nil, fmt.Errorf("%w: words array is empty or exceeds limit", ErrInvalid)
 	}
 	words := make([]domain.Word, len(document.Words))
