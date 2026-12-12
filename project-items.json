@@ -54,7 +54,7 @@
       "id": "P0-06",
       "title": "接通前端任务状态和恢复交互",
       "priority": "P0",
-      "status": "未完成",
+      "status": "已接通，前端自动化验证通过，真实 GUI 待验收",
       "owner": "前端 Agent",
       "acceptance": ["显示真实进度", "取消真正停止任务", "失败可重试", "旧 revision 不显示为 current"],
       "depends_on": ["P0-05"]
