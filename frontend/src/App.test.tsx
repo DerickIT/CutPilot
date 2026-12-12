@@ -332,6 +332,37 @@ describe('fixture editor workflow', () => {
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.getByText('已取消导出任务，可以继续编辑。')).toBeVisible()
   })
+  it('updates the timeline duration after a real ripple delete', async () => {
+    const user = userEvent.setup()
+    let revision = 1n
+    let deleted = false
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'duration-project', revision, durationUs: deleted ? 1_500_000n : 2_000_000n, assetCount: 1, clipCount: deleted ? 2 : 1, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: deleted ? [
+        { id: 'clip-a', assetId: 'asset-1', source: { startUs: 0n, endUs: 500_000n } },
+        { id: 'clip-b', assetId: 'asset-1', source: { startUs: 1_000_000n, endUs: 2_000_000n } },
+      ] : [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+      dispatchTurn: async () => {
+        deleted = true
+        revision += 1n
+        return { ok: true as const, data: { revision } }
+      },
+    } as unknown as Transport
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    expect(screen.getByText('00:02 总时长')).toBeVisible()
+    await user.click(screen.getByLabelText('源区间开始微秒'))
+    await user.type(screen.getByLabelText('源区间开始微秒'), '500000')
+    await user.type(screen.getByLabelText('源区间结束微秒'), '1000000')
+    await user.click(screen.getByRole('button', { name: '删除区间' }))
+    expect(await screen.findByText('00:01 总时长')).toBeVisible()
+  })
+
   it('submits selected transcript source time as a canonical ripple-delete turn', async () => {
     const user = userEvent.setup()
     let submitted: WireTurn | null = null
