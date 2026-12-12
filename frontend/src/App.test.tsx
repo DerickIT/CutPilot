@@ -44,6 +44,19 @@ describe('fixture editor workflow', () => {
     expect(screen.getByText('尚未导入转写。请点击顶部“导入”选择 timed JSON。')).toBeVisible()
   })
 
+  it('does not show fixture artwork when a real preview frame fails', async () => {
+    const fixtureTransport = createFixtureTransport()
+    const transport: Transport = {
+      ...fixtureTransport,
+      inspectPreviewFrame: async () => ({ ok: false, error: { code: 'preview_unavailable', message: 'ffmpeg frame extraction failed' } }),
+    }
+    render(<App transport={transport} />)
+    expect(await screen.findByText('preview_unavailable · ffmpeg frame extraction failed')).toBeVisible()
+    expect(screen.queryByText('CHAPTER 01')).not.toBeInTheDocument()
+    expect(screen.queryByText('把复杂内容讲得更简单')).not.toBeInTheDocument()
+    expect(screen.queryByText('FIXTURE FRAME')).not.toBeInTheDocument()
+  })
+
   it('requests a real preview frame after the transport projection becomes ready', async () => {
     let previewCalls = 0
     const transport = {
