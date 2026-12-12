@@ -26,6 +26,7 @@ export type {
     JobRequest,
     JobSnapshot,
     ListJobsRequest,
+    PlaybackData,
     PreviewFrameData,
     PreviewFrameRequest,
     PreviewFrameResponse,

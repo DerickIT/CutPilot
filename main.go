@@ -28,7 +28,7 @@ func main() {
 		Name:        "CutPilot",
 		Description: "Local educational video editor",
 		Services: []application.Service{
-			application.NewService(service),
+			application.NewServiceWithOptions(service, application.ServiceOptions{Route: "/media"}),
 		},
 		OnShutdown: func() {
 			if err := service.ServiceShutdown(); err != nil {

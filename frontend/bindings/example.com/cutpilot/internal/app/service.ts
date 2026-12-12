@@ -98,6 +98,16 @@ export function ListJobs(request: $models.ListJobsRequest): $CancellablePromise<
     return $Call.ByID(1242799896, request);
 }
 
+/**
+ * PreparePlayback ensures the current revision has an idempotent export job and
+ * returns a stable media URL for that job. Failed or cancelled export jobs are
+ * retried against the requested current revision. Callers must provide the
+ * project ID and decimal source revision; filesystem paths are never accepted.
+ */
+export function PreparePlayback(request: $models.ExportProjectRequest): $CancellablePromise<$models.Response<$models.PlaybackData>> {
+    return $Call.ByID(87015990, request);
+}
+
 export function ProjectSummary(): $CancellablePromise<$models.projectSummaryResponse> {
     return $Call.ByID(1260408995);
 }

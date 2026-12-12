@@ -124,6 +124,15 @@ export interface ListJobsRequest {
 }
 
 /**
+ * PlaybackData describes the revision-bound export job and same-origin URL
+ * used by an HTML video element. The URL never contains a filesystem path.
+ */
+export interface PlaybackData {
+    "job": JobSnapshot;
+    "url": string;
+}
+
+/**
  * PreviewFrameData is the successful frame payload. Time and revision remain
  * strings at the wire boundary so JavaScript cannot lose integer precision.
  */
