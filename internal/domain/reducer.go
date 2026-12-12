@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 )
 
 type OpKind string
@@ -169,6 +170,9 @@ func Apply(in State, op Op) (State, Op, error) {
 		inverse = Op{Kind: OpRestoreTranscript, Words: oldWords, OverlaySnapshot: oldOverlays}
 
 	case OpEditWord:
+		if strings.TrimSpace(op.Text) == "" {
+			return in, Op{}, invalid("word_text", "text must not be empty")
+		}
 		i := wordIndex(s.Words, op.WordID)
 		if i < 0 {
 			return in, Op{}, invalid("missing_word", op.WordID)

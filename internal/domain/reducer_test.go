@@ -136,6 +136,20 @@ func TestTurnIsAtomicAndInverseIsReverseOrder(t *testing.T) {
 	}
 }
 
+func TestEditWordRejectsEmptyTextWithoutMutatingState(t *testing.T) {
+	initial := validState()
+	for _, text := range []string{"", "   ", "\t\n"} {
+		before := initial.Clone()
+		state, _, err := Apply(initial, Op{Kind: OpEditWord, WordID: "w1", Text: text})
+		if err == nil || !errors.Is(err, ErrInvalid) {
+			t.Errorf("text %q: expected invalid error, got %v", text, err)
+		}
+		if !reflect.DeepEqual(state, initial) || !reflect.DeepEqual(initial, before) {
+			t.Errorf("text %q: invalid edit mutated state", text)
+		}
+	}
+}
+
 func TestValidationBoundaries(t *testing.T) {
 	cases := []Op{
 		{Kind: OpAddAsset, Asset: &Asset{ID: "", DurationUS: 1}},
