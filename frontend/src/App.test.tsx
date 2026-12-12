@@ -176,18 +176,38 @@ describe('fixture editor workflow', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Wails bridge disconnected')
   })
 
-  it('keeps the import dialog open and shows picker exceptions for retry', async () => {
+  it('retries the failed media or transcript picker instead of starting an empty import', async () => {
     const user = userEvent.setup()
     const fixtureTransport = createFixtureTransport()
+    let videoPickerCalls = 0
+    let transcriptPickerCalls = 0
     const transport: Transport = {
       ...fixtureTransport,
-      selectMediaFile: async () => { throw new Error('file picker bridge disconnected') },
+      selectMediaFile: async () => {
+        videoPickerCalls += 1
+        if (videoPickerCalls === 1) throw new Error('video picker bridge disconnected')
+        return { ok: true, data: { path: 'video.mp4' } }
+      },
+      selectTranscriptFile: async () => {
+        transcriptPickerCalls += 1
+        if (transcriptPickerCalls === 1) throw new Error('transcript picker bridge disconnected')
+        return { ok: true, data: { path: 'transcript.json' } }
+      },
     }
     render(<App transport={transport} />)
     await user.click(screen.getByRole('button', { name: '浏览视频' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('file picker bridge disconnected')
+    expect(await screen.findByRole('alert')).toHaveTextContent('video picker bridge disconnected')
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: '浏览视频' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '重试选择视频 →' }))
+    expect(videoPickerCalls).toBe(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('transcript picker bridge disconnected')
+    await user.click(screen.getByRole('button', { name: '重试选择转写 →' }))
+    expect(transcriptPickerCalls).toBe(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开始导入 →' })).toBeEnabled()
   })
 
   it('seeks from transcript selection and can recover cleanup state', async () => {
