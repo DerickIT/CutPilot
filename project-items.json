@@ -18,7 +18,7 @@
       "id": "P0-02",
       "title": "接通真实视频和 timed JSON 导入 UI",
       "priority": "P0",
-      "status": "未完成",
+      "status": "已接通，真实 GUI 待验证",
       "owner": "前端 Agent",
       "acceptance": ["选择 Unicode 视频路径", "输入 timed JSON", "失败不产生半个项目", "成功后刷新 projection"],
       "depends_on": ["P0-01"]
@@ -27,7 +27,7 @@
       "id": "P0-03",
       "title": "接通转写编辑和 ripple 删除",
       "priority": "P0",
-      "status": "未完成",
+      "status": "已接通，真实 GUI 待验证",
       "owner": "前后端 Agent",
       "acceptance": ["提交 transcript.edit_word", "提交 clip.ripple_delete_range", "保留 source ID/range", "revision 正确增加"],
       "depends_on": ["P0-01", "P0-02"]
@@ -36,7 +36,7 @@
       "id": "P0-04",
       "title": "让 render plan 真正剪辑媒体",
       "priority": "P0",
-      "status": "未完成",
+      "status": "真实 Service/FFmpeg 已验证，8 秒场景待验证",
       "owner": "后端 Agent",
       "acceptance": ["Plan.Segments 驱动 trim/concat", "删除 8 秒后媒体和字幕都缩短 8 秒", "真实 FFmpeg 输出可播放"],
       "depends_on": ["P0-03"]
@@ -45,7 +45,7 @@
       "id": "P0-05",
       "title": "完成 preview/export job executor",
       "priority": "P0",
-      "status": "未完成",
+      "status": "真实 Service/FFmpeg 已验证，GUI 异常场景待验证",
       "owner": "后端 Agent",
       "acceptance": ["返回真实 PNG", "输出 H.264 MP4", "支持取消、失败、重试和 artifact current"],
       "depends_on": ["P0-04"]
