@@ -62,6 +62,26 @@ describe('fixture editor workflow', () => {
     expect(previewCalls).toBeGreaterThan(0)
   })
 
+  it('routes empty projects away from preview and export until media is imported', async () => {
+    const user = userEvent.setup()
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      exportProject: async () => { throw new Error('empty project must not export') },
+    } as unknown as Transport
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: /04 预览/ }))
+    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
+    expect(screen.getByText('请先导入视频，再继续预览或导出。')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
+    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
+    expect(screen.getByText('请先导入视频，再开始导出。')).toBeVisible()
+  })
+
   it('does not show fixture transcript while the real transport is loading', async () => {
     let resolveSummary: ((response: Awaited<ReturnType<Transport['projectSummary']>>) => void) | undefined
     const pendingSummary = new Promise<Awaited<ReturnType<Transport['projectSummary']>>>((resolve) => { resolveSummary = resolve })

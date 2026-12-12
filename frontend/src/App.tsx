@@ -46,6 +46,8 @@ function App({ transport }: AppProps) {
   const activeTransport = useMemo(() => transport ?? createTransport(), [transport])
   const [projection, setProjection] = useState<ProjectProjection>(transport === undefined ? fixtureProjection : emptyProjection)
   const [loadState, setLoadState] = useState<'fixture' | 'loading' | 'ready' | 'error'>(transport === undefined ? 'fixture' : 'loading')
+  const hasMainMedia = projection.items.some((item) => item.lane === 'main')
+  const canExport = transport === undefined || (loadState === 'ready' && hasMainMedia)
   const [step, setStep] = useState<Step>('import')
   const [activeTab, setActiveTab] = useState<'transcript' | 'scenes'>('transcript')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('assistant')
@@ -475,6 +477,12 @@ function App({ transport }: AppProps) {
 
   const exportProject = async () => {
     if (isExporting) return
+    if (!canExport) {
+      setShowImport(true)
+      setStep('import')
+      setNotice({ tone: 'info', text: loadState === 'ready' ? '请先导入视频，再开始导出。' : '项目尚未加载完成，暂时不能导出。' })
+      return
+    }
     setStep('export')
     if (transport === undefined || !activeTransport.exportProject || !activeTransport.getJob) {
       simulateExport()
@@ -702,6 +710,12 @@ function App({ transport }: AppProps) {
   }
 
   const handleStepChange = (nextStep: Step) => {
+    if ((nextStep === 'preview' || nextStep === 'export') && !canExport) {
+      setShowImport(true)
+      setStep('import')
+      setNotice({ tone: 'info', text: loadState === 'ready' ? '请先导入视频，再继续预览或导出。' : '项目尚未加载完成，暂时不能预览或导出。' })
+      return
+    }
     setStep(nextStep)
     if (nextStep === 'import') {
       setShowImport(true)
