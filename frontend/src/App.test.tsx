@@ -475,6 +475,32 @@ describe('fixture editor workflow', () => {
     expect(screen.getByRole('textbox', { name: '编辑选中词' })).toHaveValue('您好')
   })
 
+  it('prepares and mounts real playback for the current project revision', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    let request: { projectId: string; sourceRevision: bigint } | undefined
+    const pendingJob = { projectId: 'fixture-project', id: 'playback-r1', identity: 'playback-r1', kind: 'export', sourceRevision: 1n, status: 'pending', progress: 0, retryCount: 0 }
+    const completedJob = { ...pendingJob, status: 'completed', progress: 100 }
+    let pollCalls = 0
+    const transport: Transport = {
+      ...fixtureTransport,
+      preparePlayback: async (input) => {
+        request = input
+        return { ok: true as const, data: { job: pendingJob, url: '/media/playback?id=playback-r1&revision=1' } }
+      },
+      getJob: async () => { pollCalls += 1; return { ok: true as const, data: completedJob } },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '播放预览' }))
+    const video = await screen.findByLabelText('真实播放预览')
+    expect(request).toEqual({ projectId: 'fixture-project', sourceRevision: 1n })
+    await waitFor(() => expect(pollCalls).toBeGreaterThan(0))
+    expect(video).toHaveAttribute('src', '/media/playback?id=playback-r1&revision=1')
+    expect(await screen.findByText('真实播放媒体已准备完成。')).toBeVisible()
+  })
+
   it('sends a cancel request when export creation finishes after the user cancels', async () => {
     const user = userEvent.setup()
     const fixtureTransport = createFixtureTransport()
