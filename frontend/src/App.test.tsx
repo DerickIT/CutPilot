@@ -441,6 +441,53 @@ describe('fixture editor workflow', () => {
     expect(screen.queryByText(/输出：C:\\exports\\cutpilot\.mp4/)).toBeNull()
   })
 
+  it('starts a fresh export after the project revision changes', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    let revision = 1n
+    let exportCalls = 0
+    let retryCalls = 0
+    const job = { projectId: 'fixture-project', id: 'export-old-revision', identity: 'export-old-revision', kind: 'export', sourceRevision: 1n, status: 'cancelled', progress: 12, retryCount: 0 }
+    const transport: Transport = {
+      ...fixtureTransport,
+      exportProject: async () => {
+        exportCalls += 1
+        return { ok: true as const, data: { job, outputPath: 'C:\\exports\\cutpilot.mp4' } }
+      },
+      getJob: async () => ({ ok: true as const, data: job }),
+      retryJob: async () => {
+        retryCalls += 1
+        return { ok: true as const, data: job }
+      },
+      dispatchTurn: async () => {
+        revision += 1n
+        return { ok: true as const, data: { revision } }
+      },
+      projectSummary: async () => {
+        const summary = await fixtureTransport.projectSummary()
+        if (!summary.ok || !summary.data) return summary
+        return { ...summary, data: { ...summary.data, revision } }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
+    expect(await screen.findByRole('button', { name: '重试导出 ↻' })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: '选择转写词 大' }))
+    const editor = screen.getByRole('textbox', { name: '编辑选中词' })
+    await user.clear(editor)
+    await user.type(editor, '新')
+    await user.click(screen.getByRole('button', { name: '保存文字' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '导出视频 ↗' })).toBeEnabled())
+    expect(screen.queryByRole('button', { name: '重试导出 ↻' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
+    expect(exportCalls).toBe(2)
+    expect(retryCalls).toBe(0)
+  })
+
   it('retains a cancelled real export job for retry', async () => {
     const user = userEvent.setup()
     let retriedId = ''

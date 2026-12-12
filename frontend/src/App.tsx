@@ -334,6 +334,11 @@ function App({ transport }: AppProps) {
 
   const refreshProject = async () => {
     const refreshed = await loadProjectProjection(activeTransport)
+    if (refreshed.revision !== projection.revision && exportSourceRevision.current !== null && refreshed.revision !== exportSourceRevision.current) {
+      exportJobId.current = null
+      exportSourceRevision.current = null
+      setExportRetryAvailable(false)
+    }
     setProjection(refreshed)
     setTimelineState(refreshed.editorState)
     return refreshed
