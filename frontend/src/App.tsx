@@ -77,6 +77,7 @@ function App({ transport }: AppProps) {
   const exportTimers = useRef<number[]>([])
   const exportJobId = useRef<string | null>(null)
   const exportPollGeneration = useRef(0)
+  const exportCancelRequested = useRef(false)
   const exportSourceRevision = useRef<bigint | null>(null)
   const previewRequest = useRef(0)
   const busyTimer = useRef<number | null>(null)
@@ -449,6 +450,24 @@ function App({ transport }: AppProps) {
     ]
   }
 
+  const cancelRealExportJob = async (jobId: string) => {
+    if (!activeTransport.cancelJob) throw new Error('当前 transport 不支持取消导出。')
+    const response = await activeTransport.cancelJob({ projectId: projection.projectId, id: jobId })
+    if (!response.ok || !response.data) throw new Error(formatTransportError(response.error, '取消导出失败，任务仍在运行。'))
+    setExportProgress(response.data.progress)
+    if (response.data.status === 'cancelled') {
+      exportPollGeneration.current += 1
+      setExportStatus('cancelled')
+      setExportRetryAvailable(true)
+      setIsExporting(false)
+      setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
+      exportJobId.current = response.data.id
+    } else {
+      exportCancelRequested.current = false
+      setNotice({ tone: 'info', text: `任务当前状态为 ${response.data.status}，继续等待结束。` })
+    }
+  }
+
   const exportProject = async () => {
     if (isExporting) return
     setStep('export')
@@ -458,6 +477,7 @@ function App({ transport }: AppProps) {
     }
     clearExportTimers()
     const generation = ++exportPollGeneration.current
+    exportCancelRequested.current = false
     const sourceRevision = projection.revision
     exportSourceRevision.current = sourceRevision
     exportJobId.current = null
@@ -477,6 +497,10 @@ function App({ transport }: AppProps) {
       const { job, outputPath } = response.data
       if (generation !== exportPollGeneration.current) return
       exportJobId.current = job.id
+      if (exportCancelRequested.current) {
+        await cancelRealExportJob(job.id)
+        return
+      }
       setExportOutputPath(outputPath)
       setExportProgress(job.progress)
       setNotice({ tone: 'info', text: '导出任务已排队。' })
@@ -561,6 +585,11 @@ function App({ transport }: AppProps) {
   const cancelExport = async () => {
     clearExportTimers()
     const jobId = exportJobId.current
+    if (!jobId && isExporting && transport !== undefined) {
+      exportCancelRequested.current = true
+      setNotice({ tone: 'info', text: '正在创建导出任务，创建完成后会立即取消…' })
+      return
+    }
     if (!jobId || transport === undefined || !activeTransport.cancelJob) {
       exportPollGeneration.current += 1
       exportJobId.current = null
@@ -573,22 +602,7 @@ function App({ transport }: AppProps) {
     }
     setNotice({ tone: 'info', text: '正在取消导出任务…' })
     try {
-      const response = await activeTransport.cancelJob({ projectId: projection.projectId, id: jobId })
-      if (!response.ok || !response.data) {
-        setNotice({ tone: 'error', text: formatTransportError(response.error, '取消导出失败，任务仍在运行。') })
-        return
-      }
-      setExportProgress(response.data.progress)
-      if (response.data.status === 'cancelled') {
-        exportPollGeneration.current += 1
-        setExportStatus('cancelled')
-        setExportRetryAvailable(true)
-        setIsExporting(false)
-        setNotice({ tone: 'info', text: '已取消导出任务，可以继续编辑。' })
-        exportJobId.current = response.data.id
-      } else {
-        setNotice({ tone: 'info', text: `任务当前状态为 ${response.data.status}，继续等待结束。` })
-      }
+      await cancelRealExportJob(jobId)
     } catch (error: unknown) {
       setNotice({ tone: 'error', text: error instanceof Error ? error.message : '取消导出失败，任务仍在运行。' })
     }

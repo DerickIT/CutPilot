@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from './App'
@@ -380,6 +380,42 @@ describe('fixture editor workflow', () => {
     expect(screen.getByRole('button', { name: '撤销' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '重做' })).toBeDisabled()
     expect(screen.getByRole('textbox', { name: '编辑选中词' })).toHaveValue('您好')
+  })
+
+  it('sends a cancel request when export creation finishes after the user cancels', async () => {
+    const user = userEvent.setup()
+    const fixtureTransport = createFixtureTransport()
+    type ExportResponse = Awaited<ReturnType<NonNullable<Transport['exportProject']>>>
+    let resolveExport: ((response: ExportResponse) => void) | undefined
+    const exportRequest = new Promise<ExportResponse>((resolve) => { resolveExport = resolve })
+    let exportCalls = 0
+    let cancelledJobId = ''
+    const job = { projectId: 'fixture-project', id: 'export-delayed', identity: 'export-delayed', kind: 'export', sourceRevision: 1n, status: 'pending', progress: 0, retryCount: 0 }
+    const transport: Transport = {
+      ...fixtureTransport,
+      exportProject: async () => { exportCalls += 1; return exportRequest },
+      getJob: async () => ({ ok: true as const, data: job }),
+      cancelJob: async ({ id }) => {
+        cancelledJobId = id
+        return { ok: true as const, data: { ...job, status: 'cancelled' } }
+      },
+    }
+    render(<App transport={transport} />)
+    await user.click(screen.getByRole('button', { name: '关闭导入向导' }))
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
+    await user.click(await screen.findByRole('button', { name: '取消' }))
+    expect(screen.getByText('正在创建导出任务，创建完成后会立即取消…')).toBeVisible()
+    expect(exportCalls).toBe(1)
+
+    await act(async () => {
+      resolveExport?.({ ok: true, data: { job, outputPath: 'C:\\exports\\cutpilot.mp4' } })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(cancelledJobId).toBe('export-delayed'))
+    expect(await screen.findByText('已取消导出任务，可以继续编辑。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '重试导出 ↻' })).toBeVisible()
   })
 
   it('rejects a completed export when its artifact is not current', async () => {
