@@ -41,6 +41,8 @@ func TestRunBuildsSegmentedDirectFFmpegArgv(t *testing.T) {
 		FFmpegPath: `C:\tools\ffmpeg.exe`,
 		Plan: Plan{
 			SourcePath: `D:\素材\课程.mp4`,
+			Width:      1920,
+			Height:     1080,
 			FPS:        FPS{Num: 30, Den: 1},
 			Segments: []domain.MappingSegment{
 				{AssetID: "source", Source: domain.Range{Start: 2_500_000, End: 4_000_000}, Timeline: domain.Range{Start: 750_000, End: 2_250_000}},
@@ -80,7 +82,7 @@ func TestRunBuildsSegmentedDirectFFmpegArgv(t *testing.T) {
 		"[0:a]atrim=start=0.250000:end=1.000000,asetpts=PTS-STARTPTS[a0];" +
 		"[0:v]trim=start=2.500000:end=4.000000,setpts=PTS-STARTPTS[v1];" +
 		"[0:a]atrim=start=2.500000:end=4.000000,asetpts=PTS-STARTPTS[a1];" +
-		"[v0][a0][v1][a1]concat=n=2:v=1:a=1[vcat][acat];[vcat]subtitles=filename='" + escapeSubtitleFilterPath(request.Subtitle) + "'[vout]"
+		"[v0][a0][v1][a1]concat=n=2:v=1:a=1[vcat][acat];[vcat]subtitles=filename='" + escapeSubtitleFilterPath(request.Subtitle) + "',scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30/1[vout]"
 	if runner.args[filterIndex+1] != wantFilter {
 		t.Fatalf("filter graph = %q, want %q", runner.args[filterIndex+1], wantFilter)
 	}
@@ -104,7 +106,7 @@ func TestRunCopiesApostropheSubtitlePathBeforeFFmpeg(t *testing.T) {
 	runner := &renderRunner{}
 	request := Request{
 		FFmpegPath: "ffmpeg",
-		Plan:       Plan{SourcePath: "source.mp4", Segments: []domain.MappingSegment{{AssetID: "source", Source: domain.Range{Start: 0, End: 1_000_000}, Timeline: domain.Range{Start: 0, End: 1_000_000}}}},
+		Plan:       Plan{SourcePath: "source.mp4", Width: 1920, Height: 1080, FPS: FPS{Num: 30, Den: 1}, Segments: []domain.MappingSegment{{AssetID: "source", Source: domain.Range{Start: 0, End: 1_000_000}, Timeline: domain.Range{Start: 0, End: 1_000_000}}}},
 		Subtitle:   subtitle, Output: filepath.Join(dir, "out.mp4"), Mode: ModeExport,
 	}
 	if _, err := Run(context.Background(), runner, request); err != nil {
@@ -169,7 +171,7 @@ func TestRunExportFallsBackWhenSourceHasNoAudio(t *testing.T) {
 	runner := &noAudioRunner{}
 	request := Request{
 		FFmpegPath: "ffmpeg",
-		Plan:       Plan{SourcePath: "source.mp4", Segments: []domain.MappingSegment{{AssetID: "source", Source: domain.Range{Start: 0, End: 1_000_000}, Timeline: domain.Range{Start: 0, End: 1_000_000}}}},
+		Plan:       Plan{SourcePath: "source.mp4", Width: 1920, Height: 1080, FPS: FPS{Num: 30, Den: 1}, Segments: []domain.MappingSegment{{AssetID: "source", Source: domain.Range{Start: 0, End: 1_000_000}, Timeline: domain.Range{Start: 0, End: 1_000_000}}}},
 		Subtitle:   filepath.Join(dir, "captions.srt"),
 		Output:     filepath.Join(dir, "out.mp4"),
 		Mode:       ModeExport,

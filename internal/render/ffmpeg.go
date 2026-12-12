@@ -94,6 +94,10 @@ func orderedRenderSegments(segments []domain.MappingSegment) ([]domain.MappingSe
 	return ordered, nil
 }
 
+func outputVideoFilters(plan Plan) string {
+	return fmt.Sprintf(",scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=%d/%d", plan.Width, plan.Height, plan.Width, plan.Height, plan.FPS.Num, plan.FPS.Den)
+}
+
 func segmentFilterGraph(request Request, segments []domain.MappingSegment, withAudio bool) string {
 	var graph strings.Builder
 	for index, segment := range segments {
@@ -118,6 +122,7 @@ func segmentFilterGraph(request Request, segments []domain.MappingSegment, withA
 	graph.WriteString(";[vcat]subtitles=filename='")
 	graph.WriteString(escapeSubtitleFilterPath(request.Subtitle))
 	graph.WriteString("'")
+	graph.WriteString(outputVideoFilters(request.Plan))
 	if request.Mode == ModePreview {
 		fmt.Fprintf(&graph, ",trim=start=%s,setpts=PTS-STARTPTS[vout]", formatFilterTimestamp(request.PreviewTimeUS))
 	} else {
@@ -170,6 +175,14 @@ func Run(ctx context.Context, runner media.ProcessRunner, request Request) (Resu
 	}
 	if request.FFmpegPath == "" {
 		return Result{}, errors.New("ffmpeg executable is required")
+	}
+	if request.Plan.Width == 0 && request.Plan.Height == 0 && request.Plan.FPS.Num == 0 && request.Plan.FPS.Den == 0 {
+		request.Plan.Width = 1920
+		request.Plan.Height = 1080
+		request.Plan.FPS = FPS{Num: 30, Den: 1}
+	}
+	if request.Plan.Width <= 0 || request.Plan.Height <= 0 || request.Plan.FPS.Num <= 0 || request.Plan.FPS.Den <= 0 {
+		return Result{}, errors.New("render plan output dimensions and frame rate must be positive")
 	}
 	segments, err := orderedRenderSegments(request.Plan.Segments)
 	if err != nil {
