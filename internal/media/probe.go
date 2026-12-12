@@ -400,6 +400,16 @@ func decodeProbe(data []byte) (ProbeResult, error) {
 	if len(raw.Streams) == 0 {
 		return ProbeResult{}, errors.New("no streams")
 	}
+	hasVideo := false
+	for _, stream := range raw.Streams {
+		if stream.CodecType == "video" {
+			hasVideo = true
+			break
+		}
+	}
+	if !hasVideo {
+		return ProbeResult{}, errors.New("no video stream")
+	}
 	format := FormatMetadata{FormatName: raw.Format.FormatName}
 	var err error
 	if format.Duration, format.HasDuration, err = parseTimestampField(raw.Format.Duration, "format.duration"); err != nil {
@@ -473,7 +483,7 @@ func streamRotation(stream rawStream) (int, bool, error) {
 		return value, true, nil
 	}
 	for _, side := range stream.SideDataList {
-		if side.Rotation != nil && len(side.Rotation) > 0 {
+		if len(side.Rotation) > 0 {
 			value, ok, err := parseIntegerField(side.Rotation)
 			if err != nil {
 				return 0, false, err

@@ -80,6 +80,21 @@ func TestProbeHonorsContextCancellation(t *testing.T) {
 	}
 }
 
+func TestProbeRejectsAudioOnlyMedia(t *testing.T) {
+	audioOnly := strings.Replace(validProbeJSON, `"codec_type":"video"`, `"codec_type":"audio"`, 1)
+	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+		return ProcessResult{Stdout: []byte(audioOnly)}, nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Probe(context.Background(), ProbeRequest{MediaPath: "input.wav"})
+	var probeErr *ProbeError
+	if !errors.As(err, &probeErr) || probeErr.Code != ErrorInvalidOutput || !strings.Contains(err.Error(), "no video stream") {
+		t.Fatalf("audio-only probe error = %v", err)
+	}
+}
+
 func TestProbeRejectsOutputAboveConfiguredLimit(t *testing.T) {
 	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", MaxStdoutBytes: 16, Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
 		return ProcessResult{Stdout: []byte(strings.Repeat("x", 17))}, nil
