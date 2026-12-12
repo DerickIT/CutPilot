@@ -64,6 +64,19 @@ func TestRippleDeleteReanchorsOverlayToCompressedTimeline(t *testing.T) {
 	}
 }
 
+func TestRippleDeleteRejectsRangesOutsideRetainedMedia(t *testing.T) {
+	clips := []Clip{{ID: "main", AssetID: "lesson", Source: Range{Start: 10, End: 100}}}
+	for _, deleted := range []Range{
+		{Start: 0, End: 10},
+		{Start: 100, End: 120},
+		{Start: 120, End: 140},
+	} {
+		if updated, err := RippleDelete(clips, deleted); err == nil || updated != nil {
+			t.Errorf("RippleDelete(%#v) = %#v, %v; want source_range error", deleted, updated, err)
+		}
+	}
+}
+
 func TestRippleDeleteCanBeUndoneWithOriginalClips(t *testing.T) {
 	original := []Clip{{ID: "main", AssetID: "lesson", Source: Range{Start: 0, End: 60_000_000}}}
 	deleted, err := RippleDelete(original, Range{Start: 25_000_000, End: 33_000_000})

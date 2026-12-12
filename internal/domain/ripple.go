@@ -59,6 +59,7 @@ func RippleDelete(clips []Clip, deleted Range) ([]Clip, error) {
 	})
 	result := make([]Clip, 0, len(ordered)+1)
 	assetID := ordered[0].AssetID
+	overlapped := false
 	for _, clip := range ordered {
 		if clip.AssetID != assetID {
 			return nil, invalid("multi_asset_unsupported", "P0 ripple deletion supports one source asset")
@@ -67,6 +68,7 @@ func RippleDelete(clips []Clip, deleted Range) ([]Clip, error) {
 			result = append(result, clip)
 			continue
 		}
+		overlapped = true
 		if clip.Source.Start < deleted.Start {
 			left := clip
 			left.ID = clip.ID + ":left"
@@ -79,6 +81,9 @@ func RippleDelete(clips []Clip, deleted Range) ([]Clip, error) {
 			right.Source.Start = deleted.End
 			result = append(result, right)
 		}
+	}
+	if !overlapped {
+		return nil, invalid("source_range", "deletion range does not overlap retained source media")
 	}
 	if len(result) == 0 {
 		return nil, invalid("empty_timeline", "deletion cannot remove the entire video")
