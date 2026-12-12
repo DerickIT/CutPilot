@@ -138,7 +138,7 @@ function App({ transport }: AppProps) {
       })
     }, 80)
     return () => window.clearTimeout(timer)
-  }, [activeTransport, currentUs, projection.projectId, projection.revision, transport])
+  }, [activeTransport, currentUs, loadState, projection.projectId, projection.revision, transport])
   const durationUs = Number(projection.durationUs)
   const cleanupResolved = timelineState.proposals.length > 0 && timelineState.proposals.every((proposal) => proposal.status !== 'pending')
   const suggestedTextByProposal: Readonly<Record<string, string>> = {

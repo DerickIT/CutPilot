@@ -44,6 +44,24 @@ describe('fixture editor workflow', () => {
     expect(screen.getByText('尚未导入转写。请点击顶部“导入”选择 timed JSON。')).toBeVisible()
   })
 
+  it('requests a real preview frame after the transport projection becomes ready', async () => {
+    let previewCalls = 0
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      inspectPreviewFrame: async () => {
+        previewCalls += 1
+        return { ok: true as const, data: { image: 'frame', mimeType: 'image/png' as const, encoding: 'base64' as const, timeUs: 0n, sourceRevision: 0n, width: 1, height: 1 } }
+      },
+    } as unknown as Transport
+    render(<App transport={transport} />)
+    expect(await screen.findByAltText('项目 revision 0 的预览帧')).toBeVisible()
+    expect(previewCalls).toBeGreaterThan(0)
+  })
+
   it('does not show fixture transcript while the real transport is loading', async () => {
     let resolveSummary: ((response: Awaited<ReturnType<Transport['projectSummary']>>) => void) | undefined
     const pendingSummary = new Promise<Awaited<ReturnType<Transport['projectSummary']>>>((resolve) => { resolveSummary = resolve })
