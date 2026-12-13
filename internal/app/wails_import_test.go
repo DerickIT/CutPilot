@@ -68,6 +68,44 @@ func TestImportProjectVideoCommitsGeneratedTranscript(t *testing.T) {
 	}
 }
 
+type blockingImportTranscriber struct {
+	started chan<- struct{}
+	release <-chan struct{}
+}
+
+func (r blockingImportTranscriber) Transcribe(context.Context, string, domain.US) ([]byte, error) {
+	r.started <- struct{}{}
+	<-r.release
+	return []byte(`{"words":[{"text":"本地生成","start_us":100000,"end_us":400000}]}`), nil
+}
+
+func TestImportProjectVideoRejectsEditsMadeDuringASR(t *testing.T) {
+	service, videoPath := testImportService(t, true)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	service.transcriber = blockingImportTranscriber{started: started, release: release}
+	result := make(chan importProjectEnvelope, 1)
+	go func() {
+		result <- service.ImportProjectVideo(importProjectVideoRequest{ProjectID: "fixture-project", VideoPath: videoPath})
+	}()
+	<-started
+	edited := service.DispatchTurn(dispatchTurnRequest{Turn: wireTurn{
+		ID: "edit-during-asr", ProjectID: "fixture-project", BaseRevision: "0", Actor: "user",
+		Ops: []wireOp{{Kind: string(domain.OpAddAsset), Asset: &wireAsset{ID: "preserved", Role: "main", DurationUS: "1000000"}}},
+	}})
+	if !edited.OK {
+		t.Fatalf("edit response = %#v", edited)
+	}
+	close(release)
+	response := <-result
+	if response.OK || response.Error == nil || response.Error.Code != "stale_revision" {
+		t.Fatalf("stale video import response = %#v", response)
+	}
+	if service.project.Revision != 1 || service.project.State.Assets["preserved"].ID != "preserved" {
+		t.Fatalf("stale video import replaced edit: revision %d state %#v", service.project.Revision, service.project.State)
+	}
+}
+
 func testImportService(t *testing.T, persistent bool) (*Service, string) {
 	t.Helper()
 	videoPath := t.TempDir() + string(os.PathSeparator) + "视频.mp4"

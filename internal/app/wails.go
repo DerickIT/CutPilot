@@ -273,6 +273,10 @@ type importProjectRequest struct {
 	ProjectID      string `json:"project_id"`
 	VideoPath      string `json:"video_path"`
 	TranscriptJSON []byte `json:"transcript_json"`
+	ProjectID      string  `json:"project_id"`
+	VideoPath      string  `json:"video_path"`
+	TranscriptJSON []byte  `json:"transcript_json"`
+	BaseRevision   *uint64 `json:"-"`
 }
 
 type importProjectData struct {
@@ -374,6 +378,7 @@ func (s *Service) ImportProjectVideo(request importProjectVideoRequest) importPr
 	}
 	probe := s.probe
 	transcriber := s.transcriber
+	baseRevision := s.project.Revision
 	s.mu.Unlock()
 	if probe == nil {
 		var err error
@@ -398,6 +403,7 @@ func (s *Service) ImportProjectVideo(request importProjectVideoRequest) importPr
 		return importProjectEnvelope{Error: &wireError{Code: "asr_failed", Path: "video_path", Message: err.Error()}}
 	}
 	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: transcriptJSON})
+	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: transcriptJSON, BaseRevision: &baseRevision})
 }
 
 func (s *Service) ImportProjectFiles(request importProjectFilesRequest) importProjectEnvelope {
@@ -428,6 +434,10 @@ func (s *Service) ImportProject(request importProjectRequest) importProjectEnvel
 	baseRevision := s.project.Revision
 	initialState := s.project.State.Clone()
 	configuredProbe := s.probe
+	if request.BaseRevision != nil && *request.BaseRevision != baseRevision {
+		s.mu.Unlock()
+		return importProjectEnvelope{Error: &wireError{Code: "stale_revision", Path: "base_revision", Message: "project changed while local transcription was running"}}
+	}
 	s.mu.Unlock()
 	if request.ProjectID != projectID {
 		return importProjectEnvelope{Error: &wireError{Code: "project_mismatch", Path: "project_id", Message: "project id does not match the current project"}}
