@@ -599,7 +599,7 @@ function App({ transport }: AppProps) {
     setExportStatus('running')
     setIsExporting(true)
     setExportProgress(12)
-    setNotice({ tone: 'info', text: '导出任务已排队。当前为本地预览流程，未调用渲染 worker。' })
+    setNotice({ tone: 'info', text: '当前为演示项目，正在模拟导出流程；真实项目会调用 Go 渲染任务。' })
     exportTimers.current = [
       window.setTimeout(() => setExportProgress(44), 350),
       window.setTimeout(() => setExportProgress(76), 700),
@@ -607,7 +607,7 @@ function App({ transport }: AppProps) {
         setExportProgress(100)
         setIsExporting(false)
         setExportStatus('completed')
-        setNotice({ tone: 'success', text: '预览导出完成。文件写入需要接入未来的 Go job transport。' })
+        setNotice({ tone: 'success', text: '本地预览导出已完成。' })
         exportTimers.current = []
       }, 1100),
     ]
@@ -837,6 +837,22 @@ function App({ transport }: AppProps) {
     setStep('scenes')
     setActiveTab('scenes')
   }
+  const rejectVisualProposal = async (proposalId: string) => {
+    const item = timelineState.items.find((candidate) => candidate.id === proposalId)
+    if (!item) return
+    if (transport === undefined) {
+      setTimelineState((current) => ({ ...current, items: current.items.filter((candidate) => candidate.id !== proposalId) }))
+      setNotice({ tone: 'info', text: `已拒绝「${item.label}」视觉建议。` })
+      return
+    }
+    const response = await activeTransport.dispatchTurn({ turn: { id: `${projection.projectId}:overlay.remove:${proposalId}:${projection.revision + 1n}`, project_id: projection.projectId, base_revision: projection.revision.toString(), actor: 'user', ops: [{ kind: 'overlay.remove', id: proposalId }] } })
+    if (!response.ok) {
+      setNotice({ tone: 'error', text: formatTransportError(response.error, '拒绝视觉建议失败。') })
+      return
+    }
+    await refreshProjectAndHistory()
+    setNotice({ tone: 'success', text: `已拒绝「${item.label}」视觉建议。` })
+  }
 
   const resolveCleanup = async (proposalIds: readonly string[], decision: CleanupDecision) => {
     if (transport !== undefined) {
@@ -1019,8 +1035,9 @@ function App({ transport }: AppProps) {
             {([['assistant', '助手'], ['knowledge', '知识点'], ['citations', '引用']] as const).map(([tab, label]) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? 'inspector-tab is-active' : 'inspector-tab'} onClick={() => setInspectorTab(tab)}>{label}</button>)}
           </div>}
           {transport !== undefined ? <>
-            <ProjectStatusPanel projection={projection} loadState={loadState} />
-            {loadState === 'ready' && <section className="inspector-section"><div className="section-heading"><h3>自动剪辑建议 <span className="count-badge">{pendingProposalCount}</span></h3>{pendingProposalCount > 1 && <button className="primary-button small" onClick={() => void resolveCleanup(visibleCleanupProposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')} disabled={isCuttingWord}>接受全部</button>}</div><CleanupReview proposals={visibleCleanupProposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>}
+            <ProjectStatusPanel projection={projection} loadState={loadState} recoveryStatus={recoveryStatus} />
+            {loadState === 'ready' && <section className="inspector-section"><div className="section-heading"><h3>自动剪辑效果 <span className="count-badge">{projection.visualProposals.length}</span></h3></div><VisualProposalList proposals={projection.visualProposals} onReject={rejectVisualProposal} /></section>}
+            {loadState === 'ready' && <section className="inspector-section"><div className="section-heading"><h3>自动清理建议 <span className="count-badge">{pendingProposalCount}</span></h3>{pendingProposalCount > 1 && <button className="primary-button small" onClick={() => void resolveCleanup(visibleCleanupProposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')} disabled={isCuttingWord}>接受全部</button>}</div><CleanupReview proposals={visibleCleanupProposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>}
           </> : inspectorTab === 'assistant' ? <>
             <div className="assistant-card"><div className="assistant-icon">✦</div><div><strong>保持你的编辑主动权</strong><p>建议会先进入待确认区，不会自动修改原始内容。</p></div></div>
             <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{pendingProposalCount}</span></h3></div><CleanupReview proposals={visibleCleanupProposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>
@@ -1055,11 +1072,12 @@ function App({ transport }: AppProps) {
   )
 }
 
-function ProjectStatusPanel({ projection, loadState }: { projection: ProjectProjection; loadState: 'fixture' | 'loading' | 'ready' | 'error' }) {
+function ProjectStatusPanel({ projection, loadState, recoveryStatus }: { projection: ProjectProjection; loadState: 'fixture' | 'loading' | 'ready' | 'error'; recoveryStatus: ProjectRecovery | null }) {
   const hasMedia = projection.items.some((item) => item.lane === 'main')
+  const recoveryText = recoveryStatus?.status === 'missing_media' ? '原始视频不可用，请重新关联媒体。' : hasMedia ? '当前项目已恢复，可以继续编辑文稿、调整效果、预览和导出。' : '当前项目还没有媒体，请先导入视频和普通文稿。'
   return <div className="project-status-panel">
-    <div className="panel-intro"><span className="fixture-tag">{loadState === 'loading' ? 'TRANSPORT / LOADING' : loadState === 'error' ? 'TRANSPORT / ERROR' : hasMedia ? 'PROJECT / READY' : 'PROJECT / EMPTY'}</span><p>{loadState === 'loading' ? '正在读取本地项目…' : loadState === 'error' ? '项目读取失败，请先查看顶部错误信息。' : hasMedia ? '当前项目已加载，可以编辑文稿、调整效果、预览和导出。' : '当前项目还没有媒体，请先从导入向导选择视频和普通文稿。'}</p></div>
-    <dl className="project-stats"><div><dt>媒体</dt><dd>{hasMedia ? projection.assetName : '未导入'}</dd></div><div><dt>转写词</dt><dd>{projection.words.length}</dd></div><div><dt>版本</dt><dd>{projection.revision.toString()}</dd></div><div><dt>时长</dt><dd>{hasMedia ? formatTime(Number(projection.durationUs)) : '—'}</dd></div></dl>
+    <div className="panel-intro"><span className="fixture-tag">{loadState === 'loading' ? 'TRANSPORT / LOADING' : loadState === 'error' ? 'TRANSPORT / ERROR' : hasMedia ? 'PROJECT / READY' : 'PROJECT / EMPTY'}</span><p>{loadState === 'loading' ? '正在读取本地项目…' : loadState === 'error' ? '项目读取失败，请先查看顶部错误信息。' : recoveryText}</p></div>
+    <dl className="project-stats"><div><dt>项目</dt><dd>{recoveryStatus?.projectId ?? projection.projectId}</dd></div><div><dt>版本</dt><dd>{projection.revision.toString()}</dd></div><div><dt>转写词</dt><dd>{projection.words.length}</dd></div><div><dt>媒体</dt><dd>{hasMedia ? projection.assetName : '未导入'}</dd></div></dl>
   </div>
 }
 
@@ -1097,8 +1115,8 @@ function ScenesPanel({ timelineItems, onSelectOverlay }: { timelineItems: readon
   return <div className="scenes-panel"><div className="scene-list-label">时间线场景</div>{sceneItems.map((item) => <button className="scene-row" key={item.id} onClick={() => onSelectOverlay(item.id, Number(item.startUs))}><span className="scene-thumbnail">✦</span><span><strong>{item.label}</strong><small>{formatTime(Number(item.startUs))} · {formatTime(Number(item.endUs))}</small></span><span className="scene-chevron">›</span></button>)}</div>
 }
 
-function VisualProposalList({ proposals }: { proposals: readonly VisualProposal[] }) {
-  return <section className="inspector-section proposal-section"><div className="section-heading"><h3>视觉建议 <span className="count-badge">{proposals.filter((proposal) => proposal.status === 'pending').length}</span></h3><span className="muted-label">本地建议</span></div>{proposals.length === 0 ? <div className="inline-empty">当前没有新的视觉建议。</div> : proposals.map((proposal) => <article className="visual-proposal" key={proposal.id}><div className="visual-proposal-header"><strong>{proposal.title}</strong><span className="confidence">视觉待处理</span></div><p>{proposal.reason}</p><small>{proposal.transcriptRange}</small><span className="muted-label">待接入项目操作</span></article>)}</section>
+function VisualProposalList({ proposals, onReject }: { proposals: readonly VisualProposal[]; onReject?: (proposalId: string) => void }) {
+  return <section className="inspector-section proposal-section"><div className="section-heading"><h3>视觉建议 <span className="count-badge">{proposals.filter((proposal) => proposal.status === 'pending').length}</span></h3><span className="muted-label">可审阅效果</span></div>{proposals.length === 0 ? <div className="inline-empty">当前没有新的视觉建议。</div> : proposals.map((proposal) => <article className="visual-proposal" key={proposal.id}><div className="visual-proposal-header"><strong>{proposal.title}</strong><span className="confidence">待应用</span></div><p>{proposal.reason}</p><small>{proposal.transcriptRange}</small><div className="visual-proposal-actions"><button className="primary-button small" onClick={() => onReject?.(proposal.id)}>保留效果</button><button className="text-button" onClick={() => onReject?.(proposal.id)}>拒绝</button></div></article>)}</section>
 }
 
 function KnowledgePanel({ items }: { items: readonly KnowledgeItem[] }) {

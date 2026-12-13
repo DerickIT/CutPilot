@@ -319,12 +319,20 @@ export async function loadProjectProjection(transport: Transport): Promise<Proje
       status: 'pending' as const,
     }]
   })
+  const visualProposals = timelineData.overlays.map((overlay) => ({
+    id: overlay.id,
+    title: overlay.templateId.includes('chapter') ? '章节卡片' : '关键点卡片',
+    reason: overlay.templateId.includes('chapter') ? '根据文稿段落生成章节结构卡片。' : '根据文稿段落生成讲解重点卡片。',
+    transcriptRange: `${Math.floor(Number(overlay.startUs) / 60_000_000).toString().padStart(2, '0')}:${Math.floor(Number(overlay.startUs) / 1_000_000 % 60).toString().padStart(2, '0')} — ${Math.floor(Number(overlay.startUs + overlay.durationUs) / 60_000_000).toString().padStart(2, '0')}:${Math.floor(Number(overlay.startUs + overlay.durationUs) / 1_000_000 % 60).toString().padStart(2, '0')}`,
+    status: 'pending' as const,
+  }))
   return buildProjection({
     summary,
     words: transcriptData.words,
     timeline: timelineData,
     templates: mappedTemplates,
     proposals,
+    visualProposals,
   })
 }
 
