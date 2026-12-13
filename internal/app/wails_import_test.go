@@ -21,6 +21,53 @@ func (importProbeRunner) Run(context.Context, string, []string) (media.ProcessRe
 	return media.ProcessResult{Stdout: []byte(`{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","time_base":"1/1000","duration":"12.000"}],"format":{"duration":"12.000","format_name":"mov,mp4"},"packets":[]}`)}, nil
 }
 
+type importTranscriber struct {
+	data []byte
+	err  error
+}
+
+func (r importTranscriber) Transcribe(context.Context, string, domain.US) ([]byte, error) {
+	return r.data, r.err
+}
+
+func TestImportProjectVideoPreservesStateWhenASRFails(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	before := service.project.State.Clone()
+	service.transcriber = importTranscriber{err: errors.New("runtime failed")}
+	response := service.ImportProjectVideo(importProjectVideoRequest{ProjectID: "fixture-project", VideoPath: videoPath})
+	if response.OK || response.Error == nil || response.Error.Code != "asr_failed" {
+		t.Fatalf("response = %#v", response)
+	}
+	if !reflect.DeepEqual(before, service.project.State) {
+		t.Fatal("ASR failure mutated project state")
+	}
+}
+
+func TestImportProjectVideoMapsInvalidGeneratedTranscriptWithoutMutation(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	before := service.project.State.Clone()
+	service.transcriber = importTranscriber{data: []byte(`{"words":[{"text":"超出","start_us":11000000,"end_us":12000001}]}`)}
+	response := service.ImportProjectVideo(importProjectVideoRequest{ProjectID: "fixture-project", VideoPath: videoPath})
+	if response.OK || response.Error == nil || response.Error.Code != "transcript_invalid" {
+		t.Fatalf("response = %#v", response)
+	}
+	if !reflect.DeepEqual(before, service.project.State) {
+		t.Fatal("invalid generated transcript mutated project state")
+	}
+}
+
+func TestImportProjectVideoCommitsGeneratedTranscript(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	service.transcriber = importTranscriber{data: []byte(`{"words":[{"text":"本地生成","start_us":100000,"end_us":400000}]}`)}
+	response := service.ImportProjectVideo(importProjectVideoRequest{ProjectID: "fixture-project", VideoPath: videoPath})
+	if !response.OK || response.Data == nil || response.Data.WordCount != 1 || response.Data.Revision != "1" {
+		t.Fatalf("response = %#v", response)
+	}
+	if len(service.project.State.Assets) != 1 || len(service.project.State.Clips) != 1 || len(service.project.State.Words) != 1 || service.project.State.Words[0].Text != "本地生成" {
+		t.Fatalf("imported state = %#v", service.project.State)
+	}
+}
+
 func testImportService(t *testing.T, persistent bool) (*Service, string) {
 	t.Helper()
 	videoPath := t.TempDir() + string(os.PathSeparator) + "视频.mp4"

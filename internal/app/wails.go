@@ -24,11 +24,14 @@ import (
 
 // Service is the Wails-facing application facade.
 type Service struct {
-	mu            sync.Mutex
-	project       domain.RevisionedState
-	jobs          *jobs.Registry
-	store         *store.Store
-	probe         *media.ProbeService
+	mu          sync.Mutex
+	project     domain.RevisionedState
+	jobs        *jobs.Registry
+	store       *store.Store
+	probe       *media.ProbeService
+	transcriber interface {
+		Transcribe(context.Context, string, domain.US) ([]byte, error)
+	}
 	previewRunner media.ProcessRunner
 	exportRunner  media.ProcessRunner
 	exportWG      sync.WaitGroup
@@ -352,6 +355,49 @@ type importProjectFilesRequest struct {
 type importProjectVideoRequest struct {
 	ProjectID string `json:"project_id"`
 	VideoPath string `json:"video_path"`
+}
+
+// ImportProjectVideo probes local media, generates a strict timed transcript
+// with the configured local faster-whisper runtime, then commits one import Turn.
+func (s *Service) ImportProjectVideo(request importProjectVideoRequest) importProjectEnvelope {
+	if strings.TrimSpace(request.ProjectID) == "" {
+		return importProjectEnvelope{Error: &wireError{Code: "project_id_required", Path: "project_id", Message: "project id is required"}}
+	}
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return importProjectEnvelope{Error: &wireError{Code: "service_closing", Path: "project", Message: "service is closing"}}
+	}
+	if request.ProjectID != s.project.ProjectID {
+		s.mu.Unlock()
+		return importProjectEnvelope{Error: &wireError{Code: "project_mismatch", Path: "project_id", Message: "project id does not match the current project"}}
+	}
+	probe := s.probe
+	transcriber := s.transcriber
+	s.mu.Unlock()
+	if probe == nil {
+		var err error
+		probe, err = media.NewProbeService(media.ProbeConfig{ExecutablePath: resolveToolPath("CUTPILOT_MEDIA_FFPROBE_PATH", "ffprobe")})
+		if err != nil {
+			return importProjectEnvelope{Error: &wireError{Code: "probe_failed", Path: "video_path", Message: "media probe is unavailable"}}
+		}
+	}
+	imported, err := media.ImportSource(context.Background(), probe, request.VideoPath)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "media_unavailable", Path: "video_path", Message: err.Error()}}
+	}
+	if transcriber == nil {
+		executable, _ := os.Executable()
+		transcriber, err = asr.New(asr.Config{Executable: executable})
+		if err != nil {
+			return importProjectEnvelope{Error: &wireError{Code: "asr_unavailable", Path: "video_path", Message: err.Error()}}
+		}
+	}
+	transcriptJSON, err := transcriber.Transcribe(context.Background(), imported.Asset.SourcePath, imported.Asset.DurationUS)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "asr_failed", Path: "video_path", Message: err.Error()}}
+	}
+	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: transcriptJSON})
 }
 
 func (s *Service) ImportProjectFiles(request importProjectFilesRequest) importProjectEnvelope {

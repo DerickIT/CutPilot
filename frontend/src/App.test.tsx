@@ -138,6 +138,8 @@ describe('fixture editor workflow', () => {
       history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
     } as unknown as Transport
     render(<App transport={transport} />)
+    expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '开始新项目' }))
     expect(await screen.findByRole('heading', { name: '导入视频，自动生成转写' })).toBeVisible()
     expect(screen.getByRole('main')).toHaveClass('import-welcome')
     expect(screen.getByRole('button', { name: '开始自动转写' })).toBeDisabled()
@@ -187,8 +189,10 @@ describe('fixture editor workflow', () => {
       exportProject: async () => { throw new Error('empty project must not export') },
     } as unknown as Transport
     render(<App transport={transport} />)
-    expect(await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '开始导入视频' })).toBeDisabled()
+    expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '开始新项目' }))
+    expect(screen.getByRole('heading', { name: '导入视频，自动生成转写' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '开始自动转写' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /04 预览/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '导出视频 ↗' })).not.toBeInTheDocument()
   })
@@ -232,7 +236,9 @@ describe('fixture editor workflow', () => {
       ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 }
       : { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
     render(<App transport={transport} />)
-    await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })
+    await user.click(await screen.findByRole('button', { name: '开始新项目' }))
+    expect(screen.getByRole('heading', { name: '导入视频，自动生成转写' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '选择 JSON…' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '选择视频…' }))
     expect(screen.getByRole('button', { name: '开始自动转写' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: '开始自动转写' }))
