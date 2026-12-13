@@ -1301,18 +1301,20 @@ function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, o
       fixtureTimer.current = window.setTimeout(() => { setProgress(100); fixtureTimer.current = null }, 600)
       return
     }
-    if (!transport?.importProjectDocument || !videoPath || !documentPath || busy) return
+    if (!videoPath || busy || (!documentPath && !transport?.importProjectGateway) || (documentPath && !transport?.importProjectDocument)) return
     setBusy(true)
     setError('')
     setRetry('import')
     try {
-      const response = await transport.importProjectDocument({ projectId, videoPath, documentPath })
-      if (!response.ok) throw new Error(formatTransportError(response.error, '视频和文稿导入失败。'))
+      const response = documentPath
+        ? await transport.importProjectDocument!({ projectId, videoPath, documentPath })
+        : await transport.importProjectGateway!({ projectId, videoPath })
+      if (!response.ok) throw new Error(formatTransportError(response.error, documentPath ? '视频和文稿导入失败。' : '网关解析视频失败。'))
       await onImported()
       onClose()
       window.setTimeout(() => triggerRef.current?.focus(), 0)
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : '视频和文稿导入失败。')
+      setError(cause instanceof Error ? cause.message : '视频解析或文稿导入失败。')
     } finally {
       setBusy(false)
     }
