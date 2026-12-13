@@ -90,6 +90,10 @@ export function ImportProjectFiles(request: $models.importProjectFilesRequest): 
     return $Call.ByID(549286489, request);
 }
 
+export function ImportProjectGateway(request: $models.importProjectVideoRequest): $CancellablePromise<$models.importProjectEnvelope> {
+    return $Call.ByID(520898216, request);
+}
+
 /**
  * ImportProjectVideo probes local media, generates a strict timed transcript
  * with the configured local faster-whisper runtime, then commits one import Turn.

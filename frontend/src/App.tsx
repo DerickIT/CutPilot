@@ -1212,21 +1212,18 @@ function ImportWelcome({ theme, onToggleTheme, transport, projectId, onImported 
     }
   }
   const startImport = async () => {
-    if (!transport.importProjectDocument || !videoPath || !documentPath || busy) return
+    if (!videoPath || busy || (!documentPath && !transport.importProjectGateway) || (documentPath && !transport.importProjectDocument)) return
     setBusy(true)
     setError('')
     setRetry('import')
     try {
-      const response = await transport.importProjectDocument({ projectId, videoPath, documentPath })
-      if (!response.ok) throw new Error(formatTransportError(response.error, '视频和文稿导入失败。'))
-      try {
-        await onImported()
-      } catch (cause: unknown) {
-        setRetry('refresh')
-        throw new Error(`导入已完成，但项目刷新失败：${cause instanceof Error ? cause.message : '请重试刷新。'}`)
-      }
+      const response = documentPath
+        ? await transport.importProjectDocument!({ projectId, videoPath, documentPath })
+        : await transport.importProjectGateway!({ projectId, videoPath })
+      if (!response.ok) throw new Error(formatTransportError(response.error, documentPath ? '视频和文稿导入失败。' : '网关解析视频失败。'))
+      await onImported()
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : '视频和文稿导入失败。')
+      setError(cause instanceof Error ? cause.message : '视频解析或文稿导入失败。')
     } finally {
       setBusy(false)
     }
@@ -1246,10 +1243,10 @@ function ImportWelcome({ theme, onToggleTheme, transport, projectId, onImported 
       <p className="welcome-description">提供一段口播视频和对应文稿。CutPilot 会生成可编辑字幕、章节卡片和视觉效果建议，确认后再进入项目。</p>
       <div className="welcome-files">
         <section className="welcome-file" aria-label="口播视频"><div className="welcome-file-icon video-icon" aria-hidden="true">▶</div><div className="welcome-file-info"><strong>口播视频</strong><span>{videoPath ? nameOf(videoPath) : '支持 MP4 视频文件'}</span></div><button className="secondary-button" onClick={() => void choose('video')} disabled={busy}>{videoPath ? '更换视频' : '选择视频…'}</button></section>
-        <section className="welcome-file" aria-label="普通文稿"><div className="welcome-file-icon json-icon" aria-hidden="true">文</div><div className="welcome-file-info"><strong>普通文稿</strong><span>{documentPath ? nameOf(documentPath) : '支持 TXT 或 Markdown 文稿'}</span></div><button className="secondary-button" onClick={() => void choose('document')} disabled={busy}>{documentPath ? '更换文稿' : '选择文稿…'}</button></section>
+        <section className="welcome-file" aria-label="普通文稿"><div className="welcome-file-icon json-icon" aria-hidden="true">文</div><div className="welcome-file-info"><strong>普通文稿（可选）</strong><span>{documentPath ? nameOf(documentPath) : 'TXT 或 Markdown；没有文稿时使用本机 AI 网关'}</span></div><button className="secondary-button" onClick={() => void choose('document')} disabled={busy}>{documentPath ? '更换文稿' : '选择文稿…'}</button></section>
       </div>
-      {error && <div className="welcome-error" role="alert"><span>{error}</span><button className="text-button" onClick={retryLastAction}>{retry === 'video' ? '重试选择视频' : retry === 'document' ? '重试选择文稿' : retry === 'refresh' ? '重试刷新' : '重试导入'}</button></div>}
-      <button className="primary-button welcome-submit" disabled={busy || !videoPath || !documentPath} onClick={() => void startImport()}>{busy ? '正在生成字幕与效果…' : '开始生成效果'}</button>
+      {error && <div className="welcome-error" role="alert"><span>{error}</span><button className="text-button" onClick={retryLastAction}>{retry === 'video' ? '重试选择视频' : retry === 'document' ? '重试选择文稿' : retry === 'refresh' ? '重试刷新' : '重试解析'}</button></div>}
+      <button className="primary-button welcome-submit" disabled={busy || !videoPath || (!documentPath && !transport.importProjectGateway)} onClick={() => void startImport()}>{busy ? '正在解析并生成效果…' : documentPath ? '开始生成效果' : '用 AI 网关解析视频'}</button>
       <p className="welcome-privacy">原始视频和文稿不会自动上传。所有建议都需要你确认后才会生效。</p>
     </section>
     <footer className="welcome-footer"><span>导入后可校对文稿、调整效果、预览并导出</span><span>MP4 · TXT · Markdown</span></footer>

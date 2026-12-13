@@ -66,6 +66,7 @@ export type Capability =
   | 'import_project'
   | 'import_project_files'
   | 'import_project_video'
+  | 'import_project_gateway'
   | 'import_project_document'
   | 'get_history'
   | 'apply_history'
@@ -294,6 +295,7 @@ export interface Transport {
   importProject(request: ImportProjectRequest): Promise<TransportResponse<ImportProjectResponse>>
   importProjectFiles?(request: ImportProjectFilesRequest): Promise<TransportResponse<ImportProjectResponse>>
   importProjectVideo?(request: ImportProjectVideoRequest): Promise<TransportResponse<ImportProjectResponse>>
+  importProjectGateway?(request: ImportProjectVideoRequest): Promise<TransportResponse<ImportProjectResponse>>
   importProjectDocument?(request: ImportProjectDocumentRequest): Promise<TransportResponse<ImportProjectResponse>>
 }
 
@@ -311,6 +313,7 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
       switch (capability) {
         case 'select_media_file': return WailsService.Service.SelectMediaFile()
         case 'select_transcript_file': return WailsService.Service.SelectTranscriptFile()
+        case 'select_document_file': return WailsService.Service.SelectDocumentFile()
         case 'project_summary': return WailsService.Service.ProjectSummary()
         case 'get_transcript_range': return WailsService.Service.GetTranscriptRange(request as { range: { start_us: string; end_us: string } })
         case 'find_words': return WailsService.Service.FindWords(request as { query: string })
@@ -761,6 +764,10 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
       project_id: request.projectId,
       video_path: request.videoPath,
       document_path: request.documentPath,
+    }, decodeImportProject),
+    importProjectGateway: (request) => call('import_project_gateway', {
+      project_id: request.projectId,
+      video_path: request.videoPath,
     }, decodeImportProject),
     importProjectVideo: (request) => call('import_project_video', {
       project_id: request.projectId,
