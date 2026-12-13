@@ -64,6 +64,7 @@ export type Capability =
   | 'select_transcript_file'
   | 'import_project'
   | 'import_project_files'
+  | 'import_project_video'
   | 'get_history'
   | 'apply_history'
 export interface TimeRange {
@@ -177,6 +178,10 @@ export interface ImportProjectFilesRequest {
   readonly videoPath: string
   readonly transcriptPath: string
 }
+export interface ImportProjectVideoRequest {
+  readonly projectId: string
+  readonly videoPath: string
+}
 export interface ImportProjectResponse {
   readonly projectId: string
   readonly revision: bigint
@@ -276,6 +281,7 @@ export interface Transport {
   selectTranscriptFile?(): Promise<TransportResponse<FileSelectionResponse>>
   importProject(request: ImportProjectRequest): Promise<TransportResponse<ImportProjectResponse>>
   importProjectFiles?(request: ImportProjectFilesRequest): Promise<TransportResponse<ImportProjectResponse>>
+  importProjectVideo?(request: ImportProjectVideoRequest): Promise<TransportResponse<ImportProjectResponse>>
 }
 
 /**
@@ -310,6 +316,7 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'artifact_current': return WailsService.Service.ArtifactCurrent(request as { project_id: string; id: string; source_revision: string })
         case 'import_project': return WailsService.Service.ImportProject(request as { project_id: string; video_path: string; transcript_json: string | null })
         case 'import_project_files': return WailsService.Service.ImportProjectFiles(request as { project_id: string; video_path: string; transcript_path: string })
+        case 'import_project_video': return WailsService.Service.ImportProjectVideo(request as { project_id: string; video_path: string })
         case 'get_history': return WailsService.Service.GetHistory(request as { project_id: string })
         case 'apply_history': return WailsService.Service.ApplyHistory(request as { project_id: string; direction: string })
         default: throw new TransportProtocolError(`unsupported Wails capability: ${capability}`)
@@ -731,6 +738,10 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
       video_path: request.videoPath,
       transcript_path: request.transcriptPath,
     }, decodeImportProject),
+    importProjectVideo: (request) => call('import_project_video', {
+      project_id: request.projectId,
+      video_path: request.videoPath,
+    }, decodeImportProject),
     history: (request) => call('get_history', { project_id: request.projectId }, decodeHistory),
     applyHistory: (request) => call('apply_history', { project_id: request.projectId, direction: request.direction }, decodeHistoryAction),
   }
@@ -797,6 +808,7 @@ function createFixtureTransport(): Transport {
     selectTranscriptFile: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot select local transcript' } }),
     importProject: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot import local media' } }),
     importProjectFiles: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot import local media' } }),
+    importProjectVideo: async () => ({ ok: false, error: { code: 'fixture_only', message: 'fixture transport cannot import local media' } }),
   }
 }
 

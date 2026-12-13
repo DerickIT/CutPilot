@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"example.com/cutpilot/internal/asr"
 	"example.com/cutpilot/internal/domain"
 	"example.com/cutpilot/internal/jobs"
 	"example.com/cutpilot/internal/media"
@@ -347,6 +348,10 @@ type importProjectFilesRequest struct {
 	ProjectID      string `json:"project_id"`
 	VideoPath      string `json:"video_path"`
 	TranscriptPath string `json:"transcript_path"`
+}
+type importProjectVideoRequest struct {
+	ProjectID string `json:"project_id"`
+	VideoPath string `json:"video_path"`
 }
 
 func (s *Service) ImportProjectFiles(request importProjectFilesRequest) importProjectEnvelope {

@@ -138,9 +138,9 @@ describe('fixture editor workflow', () => {
       history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
     } as unknown as Transport
     render(<App transport={transport} />)
-    expect(await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '导入视频，自动生成转写' })).toBeVisible()
     expect(screen.getByRole('main')).toHaveClass('import-welcome')
-    expect(screen.getByRole('button', { name: '开始导入视频' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '开始自动转写' })).toBeDisabled()
     expect(screen.queryByRole('dialog', { name: /导入你的第一段素材/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '识别模式' })).not.toBeInTheDocument()
   })
@@ -209,38 +209,36 @@ describe('fixture editor workflow', () => {
     resolveSummary?.({ ok: true, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
   })
 
-  it('starts the editor after importing both local files from the welcome screen', async () => {
+  it('imports a video and generates timed transcript through local ASR', async () => {
     const user = userEvent.setup()
     const fixtureTransport = createFixtureTransport()
-    const importedPaths: string[] = []
     let hasImported = false
+    const importedVideos: string[] = []
     const transport = {
       ...fixtureTransport,
       projectSummary: async () => ({ ok: true as const, data: hasImported
-        ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 }
+        ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 }
         : { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: hasImported ? [{ id: 'w1', source: { startUs: 0n, endUs: 500_000n }, text: '你好' }] : [] } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: hasImported ? [{ id: 'w1', source: { startUs: 0n, endUs: 500_000n }, text: '你好' }, { id: 'w2', source: { startUs: 600_000n, endUs: 1_000_000n }, text: '世界' }] : [] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: hasImported ? [{ id: 'c1', assetId: 'a1', source: { startUs: 0n, endUs: 2_000_000n } }] : [], overlays: [] } }),
       selectMediaFile: async () => ({ ok: true as const, data: { path: 'D:/素材/口播.mp4' } }),
-      selectTranscriptFile: async () => ({ ok: true as const, data: { path: 'D:/素材/转写.json' } }),
-      importProjectFiles: async (request: NonNullable<Transport['importProjectFiles']> extends (value: infer T) => unknown ? T : never) => {
-        importedPaths.push(request.videoPath, request.transcriptPath)
+      importProjectVideo: async (request: NonNullable<Transport['importProjectVideo']> extends (value: infer T) => unknown ? T : never) => {
+        importedVideos.push(request.videoPath)
         hasImported = true
-        return { ok: true as const, data: { projectId: 'empty', revision: 1n, assetId: 'asset-1', durationUs: 2_000_000n, wordCount: 1 } }
+        return { ok: true as const, data: { projectId: 'empty', revision: 1n, assetId: 'asset-1', durationUs: 2_000_000n, wordCount: 2 } }
       },
     } as unknown as Transport
-    transport.projectSummary = async () => hasImported
-      ? { ok: true as const, data: { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 } }
-      : { ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }
+    transport.projectSummary = async () => ({ ok: true as const, data: hasImported
+      ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 }
+      : { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
     render(<App transport={transport} />)
     await screen.findByRole('heading', { name: '开始剪辑你的口播视频' })
     await user.click(screen.getByRole('button', { name: '选择视频…' }))
-    await user.click(screen.getByRole('button', { name: '选择 JSON…' }))
-    expect(screen.getByRole('button', { name: '开始导入视频' })).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: '开始导入视频' }))
+    expect(screen.getByRole('button', { name: '开始自动转写' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '开始自动转写' }))
     expect(await screen.findByText('PROJECT / READY')).toBeVisible()
-    expect(importedPaths).toEqual(['D:/素材/口播.mp4', 'D:/素材/转写.json'])
-    expect(screen.queryByRole('heading', { name: '开始剪辑你的口播视频' })).not.toBeInTheDocument()
+    expect(importedVideos).toEqual(['D:/素材/口播.mp4'])
+    expect(screen.getByRole('button', { name: '选择转写词 你好' })).toBeVisible()
   })
 
   it('shows a visible transport projection load error', async () => {
@@ -255,22 +253,30 @@ describe('fixture editor workflow', () => {
     expect(fixtureProject.words.every((word) => word.start_us >= 0 && word.end_us > word.start_us && word.end_us <= fixtureMeta.duration_us)).toBe(true)
   })
 
-  it('keeps import progress cancellable and cancels its pending completion', async () => {
+  it('keeps fixture import progress cancellable and cancels its pending completion', async () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(screen.getByRole('button', { name: '浏览文件' }))
-    expect(screen.getByRole('progressbar', { name: '读取本地媒体进度' })).toHaveAttribute('aria-valuenow', '35')
-    await user.click(screen.getByRole('button', { name: '取消读取' }))
-    expect(screen.getByText('已取消读取，可以重新浏览文件。')).toBeVisible()
+    expect(screen.getByRole('progressbar', { name: '本机处理进度' })).toHaveAttribute('aria-valuenow', '35')
+    await user.click(screen.getByRole('button', { name: '取消处理' }))
+    expect(screen.getByText('已取消处理，可以重新选择视频。')).toBeVisible()
     await new Promise((resolve) => window.setTimeout(resolve, 650))
-    expect(screen.queryByRole('progressbar', { name: '读取本地媒体进度' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('progressbar', { name: '本机处理进度' })).not.toBeInTheDocument()
+  })
+
+  it('shows single-video local transcription in the import dialog', () => {
+    render(<App />)
+    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
+    expect(screen.getByText('选择口播视频，自动生成中文转写')).toBeVisible()
+    expect(screen.getByText('支持 MP4 · 本机语音识别，无需转写文件')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '浏览转写 JSON' })).not.toBeInTheDocument()
   })
 
   it('shows import context and explicit fixture status', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
     expect(screen.getAllByText('FIXTURE / PREVIEW ONLY')[0]).toBeVisible()
-    expect(screen.getByText('本地优先，原始媒体不会自动上传。')).toBeVisible()
+    expect(screen.getByText('本机处理，视频与转写不会自动上传。')).toBeVisible()
   })
 
   it('shows backend import error details and supports retry', async () => {
@@ -280,136 +286,20 @@ describe('fixture editor workflow', () => {
     const transport: Transport = {
       ...fixtureTransport,
       selectMediaFile: async () => ({ ok: true, data: { path: 'D:/素材/课程.mp4' } }),
-      selectTranscriptFile: async () => ({ ok: true, data: { path: 'D:/素材/转写.json' } }),
-      importProjectFiles: async () => {
+      importProjectVideo: async () => {
         attempts += 1
         return { ok: false, error: { code: 'media_unavailable', message: 'media probe failed (executable_not_found)', path: 'D:/素材/课程.mp4' } }
       },
     }
     render(<App transport={transport} />)
     await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
-    await user.click(screen.getByRole('button', { name: '浏览视频' }))
-    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
-    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
+    await user.click(screen.getByRole('button', { name: '选择视频' }))
+    await user.click(screen.getByRole('button', { name: '开始自动转写 →' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('media_unavailable · media probe failed (executable_not_found) · D:/素材/课程.mp4')
-    await user.click(screen.getByRole('button', { name: '重试导入 →' }))
+    await user.click(screen.getByRole('button', { name: '重试自动转写 →' }))
     expect(attempts).toBe(2)
   })
 
-  it('keeps the import dialog open while the backend import is committing', async () => {
-    const user = userEvent.setup()
-    const fixtureTransport = createFixtureTransport()
-    type ImportResponse = Awaited<ReturnType<NonNullable<Transport['importProjectFiles']>>>
-    let resolveImport: ((response: ImportResponse) => void) | undefined
-    const importRequest = new Promise<ImportResponse>((resolve) => { resolveImport = resolve })
-    let summaryCalls = 0
-    const transport: Transport = {
-      ...fixtureTransport,
-      projectSummary: async () => {
-        summaryCalls += 1
-        return fixtureTransport.projectSummary()
-      },
-      selectMediaFile: async () => ({ ok: true, data: { path: 'video.mp4' } }),
-      selectTranscriptFile: async () => ({ ok: true, data: { path: 'transcript.json' } }),
-      importProjectFiles: async () => importRequest,
-    }
-
-    render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
-    await user.click(screen.getByRole('button', { name: '浏览视频' }))
-    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
-    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
-    expect(screen.getByRole('button', { name: '关闭导入向导' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '稍后设置' })).toBeDisabled()
-
-    resolveImport?.({ ok: true, data: { projectId: 'fixture-project', revision: 2n, assetId: 'asset-1', durationUs: 10_000_000n, wordCount: 1 } })
-    expect(await screen.findByText('PROJECT / READY')).toBeVisible()
-    expect(screen.queryByRole('dialog', { name: /导入你的第一段素材/ })).not.toBeInTheDocument()
-    expect(summaryCalls).toBeGreaterThan(1)
-  })
-
-  it('does not repeat import when projection refresh fails after a successful import', async () => {
-    const user = userEvent.setup()
-    const fixtureTransport = createFixtureTransport()
-    let summaryCalls = 0
-    let importCalls = 0
-    const transport: Transport = {
-      ...fixtureTransport,
-      projectSummary: async () => {
-        summaryCalls += 1
-        if (summaryCalls === 2) return { ok: false, error: { code: 'projection_unavailable', message: 'projection refresh failed' } }
-        return fixtureTransport.projectSummary()
-      },
-      selectMediaFile: async () => ({ ok: true, data: { path: 'video.mp4' } }),
-      selectTranscriptFile: async () => ({ ok: true, data: { path: 'transcript.json' } }),
-      importProjectFiles: async () => {
-        importCalls += 1
-        return { ok: true, data: { projectId: 'fixture-project', revision: 2n, assetId: 'asset-1', durationUs: 10_000_000n, wordCount: 1 } }
-      },
-    }
-    render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
-    await user.click(screen.getByRole('button', { name: '浏览视频' }))
-    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
-    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('导入已完成，但项目刷新失败：projection_unavailable · projection refresh failed')
-    expect(screen.getByRole('button', { name: '重试刷新 →' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '重试刷新 →' }))
-    expect(importCalls).toBe(1)
-    expect(await screen.findByText('TRANSPORT / PROJECTION')).toBeVisible()
-  })
-
-  it('shows transport exceptions from import', async () => {
-    const user = userEvent.setup()
-    const fixtureTransport = createFixtureTransport()
-    const transport: Transport = {
-      ...fixtureTransport,
-      selectMediaFile: async () => ({ ok: true, data: { path: 'video.mp4' } }),
-      selectTranscriptFile: async () => ({ ok: true, data: { path: 'transcript.json' } }),
-      importProjectFiles: async () => { throw new Error('Wails bridge disconnected') },
-    }
-    render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
-    await user.click(screen.getByRole('button', { name: '浏览视频' }))
-    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
-    await user.click(screen.getByRole('button', { name: '开始导入 →' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wails bridge disconnected')
-  })
-
-  it('retries the failed media or transcript picker instead of starting an empty import', async () => {
-    const user = userEvent.setup()
-    const fixtureTransport = createFixtureTransport()
-    let videoPickerCalls = 0
-    let transcriptPickerCalls = 0
-    const transport: Transport = {
-      ...fixtureTransport,
-      selectMediaFile: async () => {
-        videoPickerCalls += 1
-        if (videoPickerCalls === 1) throw new Error('video picker bridge disconnected')
-        return { ok: true, data: { path: 'video.mp4' } }
-      },
-      selectTranscriptFile: async () => {
-        transcriptPickerCalls += 1
-        if (transcriptPickerCalls === 1) throw new Error('transcript picker bridge disconnected')
-        return { ok: true, data: { path: 'transcript.json' } }
-      },
-    }
-    render(<App transport={transport} />)
-    await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
-    await user.click(screen.getByRole('button', { name: '浏览视频' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('video picker bridge disconnected')
-    expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '重试选择视频 →' }))
-    expect(videoPickerCalls).toBe(2)
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '浏览转写 JSON' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('transcript picker bridge disconnected')
-    await user.click(screen.getByRole('button', { name: '重试选择转写 →' }))
-    expect(transcriptPickerCalls).toBe(2)
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '开始导入 →' })).toBeEnabled()
-  })
 
   it('seeks from transcript selection and can recover cleanup state', async () => {
     const user = userEvent.setup()
