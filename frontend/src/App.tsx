@@ -62,6 +62,7 @@ function App({ transport }: AppProps) {
   const [wordDraft, setWordDraft] = useState(initialProjection.words[0]?.text ?? '')
   const [isSavingWord, setIsSavingWord] = useState(false)
   const [isCuttingWord, setIsCuttingWord] = useState(false)
+  const [dismissedCleanupProposalIds, setDismissedCleanupProposalIds] = useState<ReadonlySet<string>>(new Set())
   const [sourceRangeStart, setSourceRangeStart] = useState('')
   const [sourceRangeEnd, setSourceRangeEnd] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState(initialProjection.templates[0]?.id ?? '')
@@ -284,7 +285,8 @@ function App({ transport }: AppProps) {
     }
   }
   const durationUs = Number(projection.durationUs)
-  const cleanupResolved = timelineState.proposals.length > 0 && timelineState.proposals.every((proposal) => proposal.status !== 'pending')
+  const visibleCleanupProposals = timelineState.proposals.filter((proposal) => !dismissedCleanupProposalIds.has(proposal.id))
+  const cleanupResolved = visibleCleanupProposals.length > 0 && visibleCleanupProposals.every((proposal) => proposal.status !== 'pending')
   const suggestedTextByProposal: Readonly<Record<string, string>> = {
     'cleanup-pause': '大家好，欢迎回到今天的课程。',
     'cleanup-filler': '这一节我们用一个清晰的例子，理解如何把复杂内容讲得更简单。',
@@ -292,7 +294,7 @@ function App({ transport }: AppProps) {
   const selectedTimelineOverlay = timelineState.items.find((item) => item.id === selectedOverlayId)
   const selectedOverlayTitle = selectedTimelineOverlay?.label ?? '讲清楚复杂问题'
   const filteredTemplates = projection.templates.filter((template) => templateFilter === '全部' || template.category === templateFilter)
-  const pendingProposalCount = timelineState.proposals.filter((proposal) => proposal.status === 'pending').length
+  const pendingProposalCount = visibleCleanupProposals.filter((proposal) => proposal.status === 'pending').length
 
   const pushHistory = (label: string) => {
     setHistory((items) => [...items, label])
@@ -825,8 +827,47 @@ function App({ transport }: AppProps) {
     setActiveTab('scenes')
   }
 
-  const resolveCleanup = (proposalIds: readonly string[], decision: CleanupDecision) => {
-    if (transport !== undefined) { setNotice({ tone: 'info', text: '当前项目没有可提交的清理操作；请先编辑转写或调整有效的时间线片段。' }); return }
+  const resolveCleanup = async (proposalIds: readonly string[], decision: CleanupDecision) => {
+    if (transport !== undefined) {
+      if (decision === 'reject') {
+        setDismissedCleanupProposalIds((current) => new Set([...current, ...proposalIds]))
+        setNotice({ tone: 'info', text: '已暂时隐藏所选自动清理建议；项目内容未改变。' })
+        return
+      }
+      if (decision === 'restore') {
+        setNotice({ tone: 'info', text: '真实项目的已应用建议通过撤销恢复。' })
+        return
+      }
+      const proposals = visibleCleanupProposals.filter((proposal) => proposalIds.includes(proposal.id))
+      const ranges = proposals.map((proposal) => proposal.sourceRange).filter((range): range is { readonly startUs: bigint; readonly endUs: bigint } => range !== undefined)
+      if (ranges.length !== proposals.length || ranges.length === 0) {
+        setNotice({ tone: 'error', text: '该建议缺少有效源时间范围，无法安全应用。' })
+        return
+      }
+      const ordered = [...ranges].sort((left, right) => left.startUs < right.startUs ? -1 : left.startUs > right.startUs ? 1 : 0)
+      if (ordered.some((range, index) => index > 0 && range.startUs < ordered[index - 1].endUs)) {
+        setNotice({ tone: 'error', text: '所选建议的源时间范围重叠，请逐条应用。' })
+        return
+      }
+      setIsCuttingWord(true)
+      try {
+        const response = await activeTransport.dispatchTurn({ turn: {
+          id: `${projection.projectId}:auto-clean:${projection.revision + 1n}`,
+          project_id: projection.projectId,
+          base_revision: projection.revision.toString(),
+          actor: 'automation.reviewed',
+          ops: ordered.map((range) => ({ kind: 'clip.ripple_delete_range', source: { start_us: range.startUs.toString(), end_us: range.endUs.toString() } })),
+        } })
+        if (!response.ok) throw new Error(formatTransportError(response.error, '自动清理建议应用失败。'))
+        await refreshProjectAndHistory()
+        setNotice({ tone: 'success', text: `已应用 ${proposals.length} 条自动清理建议，可通过撤销恢复。` })
+      } catch (error: unknown) {
+        setNotice({ tone: 'error', text: error instanceof Error ? error.message : '自动清理建议应用失败。' })
+      } finally {
+        setIsCuttingWord(false)
+      }
+      return
+    }
     const label = decision === 'accept' ? '确认清理建议' : decision === 'reject' ? '拒绝清理建议' : '恢复清理建议'
     const changed = dispatchTimeline({ type: 'resolveCleanupProposals', proposalIds, decision }, `${label}${proposalIds.length === 1 ? `：${proposalIds[0]}` : `（${proposalIds.length} 项）`}`)
     if (!changed) return
@@ -834,7 +875,7 @@ function App({ transport }: AppProps) {
   }
 
   const resolveSingleCleanup = (proposalId: string, decision: CleanupDecision) => {
-    resolveCleanup([proposalId], decision)
+    void resolveCleanup([proposalId], decision)
   }
 
   useEffect(() => () => {
@@ -928,8 +969,8 @@ function App({ transport }: AppProps) {
               isSavingWord={isSavingWord}
               cleanupResolved={cleanupResolved}
               pendingCleanupCount={pendingProposalCount}
-              onResolve={() => resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')}
-              onRestore={() => resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status !== 'pending').map((proposal) => proposal.id), 'restore')}
+              onResolve={() => void resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')}
+              onRestore={() => void resolveCleanup(timelineState.proposals.filter((proposal) => proposal.status !== 'pending').map((proposal) => proposal.id), 'restore')}
               onRippleDelete={transport === undefined ? undefined : rippleDeleteSelectedWord}
               onSourceRangeDelete={transport === undefined ? undefined : rippleDeleteSourceRange}
               sourceRangeStart={sourceRangeStart}
@@ -966,9 +1007,12 @@ function App({ transport }: AppProps) {
           {transport === undefined && <div className="inspector-tabs" role="tablist" aria-label="检查器视图">
             {([['assistant', '助手'], ['knowledge', '知识点'], ['citations', '引用']] as const).map(([tab, label]) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? 'inspector-tab is-active' : 'inspector-tab'} onClick={() => setInspectorTab(tab)}>{label}</button>)}
           </div>}
-          {transport !== undefined ? <ProjectStatusPanel projection={projection} loadState={loadState} /> : inspectorTab === 'assistant' ? <>
+          {transport !== undefined ? <>
+            <ProjectStatusPanel projection={projection} loadState={loadState} />
+            {loadState === 'ready' && <section className="inspector-section"><div className="section-heading"><h3>自动剪辑建议 <span className="count-badge">{pendingProposalCount}</span></h3>{pendingProposalCount > 1 && <button className="primary-button small" onClick={() => void resolveCleanup(visibleCleanupProposals.filter((proposal) => proposal.status === 'pending').map((proposal) => proposal.id), 'accept')} disabled={isCuttingWord}>接受全部</button>}</div><CleanupReview proposals={visibleCleanupProposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>}
+          </> : inspectorTab === 'assistant' ? <>
             <div className="assistant-card"><div className="assistant-icon">✦</div><div><strong>保持你的编辑主动权</strong><p>建议会先进入待确认区，不会自动修改原始内容。</p></div></div>
-            <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{pendingProposalCount}</span></h3></div><CleanupReview proposals={timelineState.proposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>
+            <section className="inspector-section"><div className="section-heading"><h3>待处理建议 <span className="count-badge">{pendingProposalCount}</span></h3></div><CleanupReview proposals={visibleCleanupProposals} words={timelineState.words} suggestedTextByProposal={suggestedTextByProposal} onDecision={resolveSingleCleanup} /></section>
             <VisualProposalList proposals={projection.visualProposals} />
             <section className="inspector-section"><div className="section-heading"><h3>模板库</h3><button className="text-button" onClick={() => setTemplateFilter('全部')}>管理</button></div><div className="filter-row">{['全部', '标题', '重点', '结构'].map((filter) => <button key={filter} className={templateFilter === filter ? 'filter-chip is-active' : 'filter-chip'} onClick={() => setTemplateFilter(filter)}>{filter}</button>)}</div><div className="template-list">{filteredTemplates.slice(0, 3).map((template) => <button key={template.id} className={`template-card ${selectedTemplate === template.id ? 'is-selected' : ''}`} onClick={() => setSelectedTemplate(template.id)}><span className={`template-thumb ${template.accent}`}><span>{template.category}</span></span><span className="template-info"><strong>{template.title}</strong><small>{template.description}</small><em>{template.offline ? '离线可用' : '需 transport'} · {template.slots.length} 个槽位</em></span></button>)}{filteredTemplates.length === 0 && <div className="inline-empty">当前筛选没有可用模板。<button className="text-button" onClick={() => setTemplateFilter('全部')}>显示全部</button></div>}</div><button className="primary-button full-width" onClick={addTemplate} disabled={!selectedTemplate || filteredTemplates.length === 0}>＋ 添加到场景</button></section>
           </> : inspectorTab === 'knowledge' ? <KnowledgePanel items={projection.knowledge} /> : <CitationPanel items={projection.citations} />}
@@ -979,7 +1023,7 @@ function App({ transport }: AppProps) {
 
       <footer className="bottom-bar"><div className="history-actions"><button className="history-button" disabled={history.length === 0} aria-label="撤销" onClick={undo}>↶ <span>撤销</span></button><button className="history-button" disabled={future.length === 0} aria-label="重做" onClick={redo}>↷ <span>重做</span></button><span className="history-count">{history.length ? `${history.length} 个编辑` : '无未保存操作'}</span></div><div className="bottom-context"><span className="version-dot" />版本 1.0 · 本地保存</div><div className="bottom-actions"><button ref={importTriggerRef} className="secondary-button" onClick={() => { setShowImport(true); setStep('import') }}>＋ 导入素材</button><button className="primary-button export-button" onClick={() => void (exportRetryAvailable && transport !== undefined ? retryExport() : exportProject())} disabled={isExporting}>{isExporting ? <><span>导出中 {exportProgress}%</span><span className="sr-only" role="progressbar" aria-label="导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportProgress}>{exportProgress}%</span></> : exportRetryAvailable && transport !== undefined ? '重试导出 ↻' : '导出视频 ↗'}</button>{isExporting && <button className="cancel-button" onClick={() => void cancelExport()}>取消</button>}{exportOutputPath && exportStatus === 'completed' && !isExporting && <span className="export-output" role="status">输出：{exportOutputPath}</span>}</div></footer>
 
-      {showImport && <ImportDialog
+      {(showImport || transport === undefined) && <ImportDialog
         triggerRef={importTriggerRef}
         transport={transport}
         projectId={projection.projectId}
@@ -1003,7 +1047,7 @@ function App({ transport }: AppProps) {
 function ProjectStatusPanel({ projection, loadState }: { projection: ProjectProjection; loadState: 'fixture' | 'loading' | 'ready' | 'error' }) {
   const hasMedia = projection.items.some((item) => item.lane === 'main')
   return <div className="project-status-panel">
-    <div className="panel-intro"><span className="fixture-tag">{loadState === 'loading' ? 'TRANSPORT / LOADING' : loadState === 'error' ? 'TRANSPORT / ERROR' : hasMedia ? 'PROJECT / READY' : 'PROJECT / EMPTY'}</span><p>{loadState === 'loading' ? '正在读取本地项目…' : loadState === 'error' ? '项目读取失败，请先查看顶部错误信息。' : hasMedia ? '当前项目已加载，可以编辑转写、删除源区间、预览和导出。' : '当前项目还没有媒体，请先从导入向导选择视频和 timed JSON。'}</p></div>
+    <div className="panel-intro"><span className="fixture-tag">{loadState === 'loading' ? 'TRANSPORT / LOADING' : loadState === 'error' ? 'TRANSPORT / ERROR' : hasMedia ? 'PROJECT / READY' : 'PROJECT / EMPTY'}</span><p>{loadState === 'loading' ? '正在读取本地项目…' : loadState === 'error' ? '项目读取失败，请先查看顶部错误信息。' : hasMedia ? '当前项目已加载，可以编辑文稿、调整效果、预览和导出。' : '当前项目还没有媒体，请先从导入向导选择视频和普通文稿。'}</p></div>
     <dl className="project-stats"><div><dt>媒体</dt><dd>{hasMedia ? projection.assetName : '未导入'}</dd></div><div><dt>转写词</dt><dd>{projection.words.length}</dd></div><div><dt>版本</dt><dd>{projection.revision.toString()}</dd></div><div><dt>时长</dt><dd>{hasMedia ? formatTime(Number(projection.durationUs)) : '—'}</dd></div></dl>
   </div>
 }
@@ -1135,43 +1179,46 @@ function ProjectGuide({ theme, onToggleTheme, onStart }: { theme: 'dark' | 'ligh
 
 function ImportWelcome({ theme, onToggleTheme, transport, projectId, onImported }: { theme: 'dark' | 'light'; onToggleTheme: () => void; transport: Transport; projectId: string; onImported: () => Promise<void> }) {
   const [videoPath, setVideoPath] = useState('')
+  const [documentPath, setDocumentPath] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [retry, setRetry] = useState<'video' | 'import' | 'refresh'>('import')
+  const [retry, setRetry] = useState<'video' | 'document' | 'import' | 'refresh'>('import')
   const videoGeneration = useRef(0)
-
-  const chooseVideo = async () => {
-    const generation = ++videoGeneration.current
+  const documentGeneration = useRef(0)
+  const choose = async (kind: 'video' | 'document') => {
+    const generation = kind === 'video' ? ++videoGeneration.current : ++documentGeneration.current
     setError('')
     try {
-      if (!transport.selectMediaFile) throw new Error('当前 transport 不支持本地视频选择。')
-      const response = await transport.selectMediaFile()
-      if (generation !== videoGeneration.current) return
+      const selectFile = kind === 'video' ? transport.selectMediaFile : transport.selectDocumentFile
+      if (!selectFile) throw new Error('当前 transport 不支持本地文件选择。')
+      const response = await selectFile()
+      const current = kind === 'video' ? videoGeneration.current : documentGeneration.current
+      if (generation !== current) return
       if (!response.ok || !response.data) {
         if (response.error?.code !== 'selection_cancelled') {
-          setError(formatTransportError(response.error, '视频选择失败，请重试。'))
-          setRetry('video')
+          setError(formatTransportError(response.error, '文件选择失败，请重试。'))
+          setRetry(kind)
         }
         return
       }
-      setVideoPath(response.data.path)
+      if (kind === 'video') setVideoPath(response.data.path)
+      else setDocumentPath(response.data.path)
       setRetry('import')
     } catch (cause: unknown) {
-      if (generation === videoGeneration.current) {
-        setError(cause instanceof Error ? cause.message : '视频选择失败，请重试。')
-        setRetry('video')
+      if (generation === (kind === 'video' ? videoGeneration.current : documentGeneration.current)) {
+        setError(cause instanceof Error ? cause.message : '文件选择失败，请重试。')
+        setRetry(kind)
       }
     }
   }
-
   const startImport = async () => {
-    if (!transport.importProjectVideo || !videoPath || busy) return
+    if (!transport.importProjectDocument || !videoPath || !documentPath || busy) return
     setBusy(true)
     setError('')
     setRetry('import')
     try {
-      const response = await transport.importProjectVideo({ projectId, videoPath })
-      if (!response.ok) throw new Error(formatTransportError(response.error, '自动转写或视频导入失败。'))
+      const response = await transport.importProjectDocument({ projectId, videoPath, documentPath })
+      if (!response.ok) throw new Error(formatTransportError(response.error, '视频和文稿导入失败。'))
       try {
         await onImported()
       } catch (cause: unknown) {
@@ -1179,192 +1226,110 @@ function ImportWelcome({ theme, onToggleTheme, transport, projectId, onImported 
         throw new Error(`导入已完成，但项目刷新失败：${cause instanceof Error ? cause.message : '请重试刷新。'}`)
       }
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : '自动转写或视频导入失败。')
+      setError(cause instanceof Error ? cause.message : '视频和文稿导入失败。')
     } finally {
       setBusy(false)
     }
   }
-
   const retryLastAction = () => {
-    if (retry === 'video') void chooseVideo()
+    if (retry === 'video') void choose('video')
+    else if (retry === 'document') void choose('document')
     else if (retry === 'refresh') void onImported().catch((cause: unknown) => setError(`项目刷新失败：${cause instanceof Error ? cause.message : '请重试。'}`))
     else void startImport()
   }
-
+  const nameOf = (path: string) => path.split(/[\\/]/).pop() || ''
   return <main className="import-welcome" data-theme={theme}>
-    <header className="welcome-header"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><div><strong>CutPilot</strong><span className="brand-subtitle">本地视频工作室</span></div></div><div className="welcome-header-actions"><button className="theme-toggle" type="button" onClick={onToggleTheme} aria-label={`切换到${theme === 'dark' ? '日间' : '夜间'}模式`} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☀ 日间' : '☾ 夜间'}</button><span className="offline-pill"><span className="status-dot" />本机 AI 转写 · 不自动上传</span></div></header>
+    <header className="welcome-header"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><div><strong>CutPilot</strong><span className="brand-subtitle">本地视频工作室</span></div></div><div className="welcome-header-actions"><button className="theme-toggle" type="button" onClick={onToggleTheme} aria-label={`切换到${theme === 'dark' ? '日间' : '夜间'}模式`} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☀ 日间' : '☾ 夜间'}</button><span className="offline-pill"><span className="status-dot" />视频与文稿仅在本机处理</span></div></header>
     <section className="welcome-content" aria-labelledby="welcome-title">
       <p className="overline">新建剪辑项目</p>
-      <h1 id="welcome-title">导入视频，自动生成转写</h1>
-      <p className="welcome-description">选择一段本地视频。CutPilot 将提取音频、识别中文语音并生成带时间戳的转写，全程在本机运行。</p>
+      <h1 id="welcome-title">视频加文稿，自动生成效果</h1>
+      <p className="welcome-description">提供一段口播视频和对应文稿。CutPilot 会生成可编辑字幕、章节卡片和视觉效果建议，确认后再进入项目。</p>
       <div className="welcome-files">
-        <section className="welcome-file" aria-label="视频文件">
-          <div className="welcome-file-icon video-icon" aria-hidden="true">▶</div>
-          <div className="welcome-file-info"><strong>口播视频</strong><span>{videoPath ? videoPath.split(/[\\/]/).pop() || '' : '支持 MP4 视频文件'}</span></div>
-          <button className="secondary-button" onClick={() => void chooseVideo()} disabled={busy}>{videoPath ? '更换视频' : '选择视频…'}</button>
-        </section>
+        <section className="welcome-file" aria-label="口播视频"><div className="welcome-file-icon video-icon" aria-hidden="true">▶</div><div className="welcome-file-info"><strong>口播视频</strong><span>{videoPath ? nameOf(videoPath) : '支持 MP4 视频文件'}</span></div><button className="secondary-button" onClick={() => void choose('video')} disabled={busy}>{videoPath ? '更换视频' : '选择视频…'}</button></section>
+        <section className="welcome-file" aria-label="普通文稿"><div className="welcome-file-icon json-icon" aria-hidden="true">文</div><div className="welcome-file-info"><strong>普通文稿</strong><span>{documentPath ? nameOf(documentPath) : '支持 TXT 或 Markdown 文稿'}</span></div><button className="secondary-button" onClick={() => void choose('document')} disabled={busy}>{documentPath ? '更换文稿' : '选择文稿…'}</button></section>
       </div>
-      {error && <div className="welcome-error" role="alert"><span>{error}</span><button className="text-button" onClick={retryLastAction}>{retry === 'video' ? '重试选择视频' : retry === 'refresh' ? '重试刷新' : '重试导入'}</button></div>}
-      <button className="primary-button welcome-submit" disabled={busy || !videoPath} onClick={() => void startImport()}>{busy ? '正在识别语音并导入…' : '开始自动转写'}</button>
-      <p className="welcome-privacy">视频与转写仅在本机处理，不会自动上传。</p>
+      {error && <div className="welcome-error" role="alert"><span>{error}</span><button className="text-button" onClick={retryLastAction}>{retry === 'video' ? '重试选择视频' : retry === 'document' ? '重试选择文稿' : retry === 'refresh' ? '重试刷新' : '重试导入'}</button></div>}
+      <button className="primary-button welcome-submit" disabled={busy || !videoPath || !documentPath} onClick={() => void startImport()}>{busy ? '正在生成字幕与效果…' : '开始生成效果'}</button>
+      <p className="welcome-privacy">原始视频和文稿不会自动上传。所有建议都需要你确认后才会生效。</p>
     </section>
-    <footer className="welcome-footer"><span>导入后可校对转写、删除片段、预览并导出</span><span>本机处理 · 中文语音识别</span></footer>
+    <footer className="welcome-footer"><span>导入后可校对文稿、调整效果、预览并导出</span><span>MP4 · TXT · Markdown</span></footer>
   </main>
 }
 
 function ImportDialog({ triggerRef, transport, projectId, onImported, onClose, onCancel }: { triggerRef: RefObject<HTMLButtonElement | null>; transport?: Transport; projectId: string; onImported: () => Promise<void>; onClose: () => void; onCancel: () => void }) {
+  const fixtureMode = transport === undefined
   const [progress, setProgress] = useState(0)
   const [started, setStarted] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [importError, setImportError] = useState('')
-  const [retryAction, setRetryAction] = useState<'selectVideo' | 'import' | 'refresh'>('import')
   const [cancelled, setCancelled] = useState(false)
   const [videoPath, setVideoPath] = useState('')
-  const [isImporting, setIsImporting] = useState(false)
-  const importTimers = useRef<number[]>([])
-  const importGeneration = useRef(0)
-  const videoSelectionGeneration = useRef(0)
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const clearImportTimers = () => {
-    importTimers.current.forEach((timer) => window.clearTimeout(timer))
-    importTimers.current = []
-  }
-  const closeDialog = () => {
-    if (isImporting) return
-    importGeneration.current += 1
-    videoSelectionGeneration.current += 1
-    clearImportTimers()
-    onCancel()
-    window.setTimeout(() => triggerRef.current?.focus(), 0)
-  }
-  const describeImportError = (error: { readonly code?: string; readonly message?: string; readonly path?: string; readonly hint?: string } | Error | null | undefined) => {
-    if (error instanceof Error) return error.message
-    if (!error) return '本机语音识别或视频导入失败，请重试。'
-    return [error.code, error.message, error.path, error.hint].filter(Boolean).join(' · ')
-  }
-  const selectVideo = async () => {
-    if (!transport) {
-      clearImportTimers()
+  const [documentPath, setDocumentPath] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [retry, setRetry] = useState<'video' | 'document' | 'import' | 'refresh'>('video')
+  const fixtureTimer = useRef<number | null>(null)
+  const choose = async (kind: 'video' | 'document') => {
+    if (fixtureMode) {
       setCancelled(false)
-      setFailed(false)
       setStarted(true)
       setProgress(35)
-      importTimers.current = [window.setTimeout(() => { setProgress(100); importTimers.current = [] }, 600)]
+      if (fixtureTimer.current !== null) window.clearTimeout(fixtureTimer.current)
+      fixtureTimer.current = window.setTimeout(() => { setProgress(100); fixtureTimer.current = null }, 600)
       return
     }
-    const generation = ++videoSelectionGeneration.current
     try {
-      if (!transport.selectMediaFile) throw new Error('当前 transport 不支持选择本地视频。')
-      const response = await transport.selectMediaFile()
-      if (generation !== videoSelectionGeneration.current) return
-      if (response.ok && response.data) {
-        setVideoPath(response.data.path)
-        setCancelled(false)
-        setFailed(false)
-        setImportError('')
-        setRetryAction('import')
-        setStarted(true)
-        setProgress(35)
-      } else if (response.error?.code !== 'selection_cancelled') {
-        setImportError(describeImportError(response.error))
-        setRetryAction('selectVideo')
-        setFailed(true)
-        setStarted(true)
-        setProgress(0)
+      const selectFile = kind === 'video' ? transport?.selectMediaFile : transport?.selectDocumentFile
+      if (!selectFile) throw new Error('当前 transport 不支持本地文件选择。')
+      const response = await selectFile()
+      if (!response.ok || !response.data) {
+        if (response.error?.code !== 'selection_cancelled') {
+          setError(formatTransportError(response.error, '文件选择失败，请重试。'))
+          setRetry(kind)
+        }
+        return
       }
-    } catch (error: unknown) {
-      if (generation !== videoSelectionGeneration.current) return
-      setImportError(describeImportError(error instanceof Error ? error : null))
-      setRetryAction('selectVideo')
-      setFailed(true)
-      setStarted(true)
-      setProgress(0)
+      if (kind === 'video') setVideoPath(response.data.path)
+      else setDocumentPath(response.data.path)
+      setError('')
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : '文件选择失败，请重试。')
+      setRetry(kind)
     }
   }
   const startImport = async () => {
-    if (!transport) {
-      clearImportTimers()
+    if (fixtureMode) {
       setCancelled(false)
-      setFailed(false)
       setStarted(true)
       setProgress(35)
-      importTimers.current = [window.setTimeout(() => { setProgress(100); importTimers.current = [] }, 600)]
+      if (fixtureTimer.current !== null) window.clearTimeout(fixtureTimer.current)
+      fixtureTimer.current = window.setTimeout(() => { setProgress(100); fixtureTimer.current = null }, 600)
       return
     }
-    if (!videoPath || isImporting) return
-    const generation = ++importGeneration.current
-    setIsImporting(true)
-    setStarted(true)
-    setFailed(false)
-    setImportError('')
-    setRetryAction('import')
-    setCancelled(false)
-    setProgress(20)
+    if (!transport?.importProjectDocument || !videoPath || !documentPath || busy) return
+    setBusy(true)
+    setError('')
+    setRetry('import')
     try {
-      if (!transport.importProjectVideo) throw new Error('当前 transport 不支持视频自动转写导入。')
-      const response = await transport.importProjectVideo({ projectId, videoPath })
-      if (generation !== importGeneration.current) return
-      if (!response.ok) {
-        setImportError(describeImportError(response.error))
-        setFailed(true)
-        setProgress(0)
-        return
-      }
-      setProgress(100)
-      try {
-        await onImported()
-      } catch (error: unknown) {
-        setRetryAction('refresh')
-        setImportError(`导入已完成，但项目刷新失败：${describeImportError(error instanceof Error ? error : null)}`)
-        setFailed(true)
-        return
-      }
+      const response = await transport.importProjectDocument({ projectId, videoPath, documentPath })
+      if (!response.ok) throw new Error(formatTransportError(response.error, '视频和文稿导入失败。'))
+      await onImported()
       onClose()
       window.setTimeout(() => triggerRef.current?.focus(), 0)
-    } catch (error: unknown) {
-      if (generation === importGeneration.current) {
-        setImportError(describeImportError(error instanceof Error ? error : null))
-        setFailed(true)
-        setProgress(0)
-      }
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : '视频和文稿导入失败。')
     } finally {
-      if (generation === importGeneration.current) setIsImporting(false)
+      setBusy(false)
     }
   }
-  const retry = () => {
-    if (retryAction === 'refresh') void onImported().then(onClose).catch((error: unknown) => setImportError(`项目刷新失败：${describeImportError(error instanceof Error ? error : null)}`))
-    else if (retryAction === 'selectVideo') void selectVideo()
-    else void startImport()
+  const retryLastAction = () => {
+    if (retry === 'video' || retry === 'document') void choose(retry)
+    else if (retry === 'import') void startImport()
+    else void onImported().then(onClose).catch((cause: unknown) => setError(`项目刷新失败：${cause instanceof Error ? cause.message : '请重试刷新。'}`))
   }
-  const cancelImport = () => {
-    importGeneration.current += 1
-    videoSelectionGeneration.current += 1
-    clearImportTimers()
-    setIsImporting(false)
-    setCancelled(true)
-    setFailed(false)
-    setImportError('')
-    setRetryAction('import')
-    setStarted(false)
-    setProgress(0)
-  }
-  useEffect(() => {
-    dialogRef.current?.querySelector<HTMLElement>('[data-dialog-initial]')?.focus()
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); closeDialog() }
-      if (event.key !== 'Tab' || !dialogRef.current) return
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter((element) => !element.hasAttribute('disabled'))
-      if (!focusable.length) return
-      const first = focusable[0]; const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => { clearImportTimers(); document.removeEventListener('keydown', handleKeyDown) }
-  }, [])
-  const displayName = videoPath.split(/[\\/]/).pop() || (transport ? '尚未选择视频' : 'talking-head.mp4')
-  const canStart = transport ? Boolean(videoPath) && !isImporting : started && progress >= 100 && !failed
-  return <div className="modal-backdrop"><div ref={dialogRef} className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">新建项目 · 第 1 步 / 3</p><h2 id="import-title" tabIndex={-1} data-dialog-initial>导入你的第一段素材</h2><p>本机处理，视频与转写不会自动上传。</p></div><button className="close-button" aria-label="关闭导入向导" onClick={closeDialog} disabled={isImporting}>×</button></div><div className="import-dropzone"><span className="upload-icon">↑</span><strong>选择口播视频，自动生成中文转写</strong><small>支持 MP4 · 本机语音识别，无需转写文件</small><button className="secondary-button" onClick={() => void selectVideo()}>{transport ? (videoPath ? '更换视频' : '选择视频') : '浏览文件'}</button>{!transport && <button className="text-button fixture-failure-button" onClick={() => { clearImportTimers(); setStarted(true); setCancelled(false); setFailed(true); setProgress(0) }}>演示错误恢复</button>}</div>{started && <div className={`import-progress ${failed ? 'has-error' : ''}`}><div className="progress-label"><span>{displayName}</span><strong>{failed ? '失败' : `${progress}%`}</strong></div>{failed ? <><p className="error-copy" role="alert">{importError || '本机语音识别或视频导入失败。'}</p><button className="text-button" onClick={retry}>{retryAction === 'refresh' ? '重试刷新 →' : retryAction === 'selectVideo' ? '重试选择视频 →' : '重试自动转写 →'}</button></> : <><div className="progress-track" role="progressbar" aria-label="本机处理进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{progress === 100 ? '已准备好，可以开始编辑' : '正在本机提取音频并识别语音…'}</small><button className="text-button" onClick={cancelImport} disabled={isImporting}>取消处理</button></>}</div>}{cancelled && <p className="error-copy">已取消处理，可以重新选择视频。</p>}<div className="form-grid"><label>语音语言<select defaultValue="zh"><option value="zh">普通话（简体中文）</option><option value="en">English</option></select></label><div className="cost-note"><span className="status-dot" />完全离线 · 无云端费用</div><label>画幅<select defaultValue="vertical"><option value="vertical">9:16 · 竖屏</option><option value="horizontal">16:9 · 横屏</option><option value="square">1:1 · 方形</option></select></label></div><div className="dialog-footer"><button className="text-button" onClick={closeDialog} disabled={isImporting}>稍后设置</button><button className="primary-button" disabled={!canStart} onClick={() => void (transport ? startImport() : (() => { clearImportTimers(); onClose(); window.setTimeout(() => triggerRef.current?.focus(), 0) })())}>{isImporting ? '正在自动转写…' : transport ? '开始自动转写 →' : '开始编辑 →'}</button></div></div></div>
+  const nameOf = (path: string) => path.split(/[\\/]/).pop() || ''
+  const videoButtonLabel = fixtureMode ? '浏览文件' : videoPath ? '更换视频' : '选择视频'
+  const startButtonLabel = fixtureMode ? '开始编辑 →' : '开始生成效果 →'
+  const title = fixtureMode ? '导入你的第一段素材' : '视频加文稿，生成效果'
+  const description = fixtureMode ? '本地优先，原始媒体不会自动上传。' : '视频、文稿和生成的建议只在本机处理。'
+  return <div className="modal-backdrop"><div className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><div className="dialog-header"><div><p className="overline">导入素材</p><h2 id="import-title">{title}</h2><p>{description}</p></div><button className="close-button" aria-label="关闭导入向导" onClick={onCancel} disabled={busy}>×</button></div><div className="welcome-files"><section className="welcome-file" aria-label="口播视频"><div className="welcome-file-info"><strong>口播视频</strong><span>{videoPath ? nameOf(videoPath) : '尚未选择'}</span></div><button className="secondary-button" onClick={() => void choose('video')} disabled={busy}>{videoButtonLabel}</button></section>{!fixtureMode && <section className="welcome-file" aria-label="普通文稿"><div className="welcome-file-info"><strong>普通文稿</strong><span>{documentPath ? nameOf(documentPath) : 'TXT 或 Markdown'}</span></div><button className="secondary-button" onClick={() => void choose('document')} disabled={busy}>{documentPath ? '更换文稿' : '选择文稿'}</button></section>}</div>{fixtureMode && started && <div className="import-progress"><div className="progress-label"><span>talking-head.mp4</span><strong>{progress}%</strong></div><div className="progress-track" role="progressbar" aria-label="读取本地媒体进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><button className="text-button" onClick={() => { if (fixtureTimer.current !== null) window.clearTimeout(fixtureTimer.current); setCancelled(true); setStarted(false); setProgress(0) }}>取消读取</button></div>}{cancelled && <p className="error-copy">已取消读取，可以重新浏览文件。</p>}{error && <div className="welcome-error" role="alert"><span>{error}</span><button className="text-button" onClick={retryLastAction}>重试</button></div>}<div className="dialog-footer"><button className="text-button" onClick={onCancel} disabled={busy}>稍后设置</button><button className="primary-button" onClick={() => void startImport()} disabled={busy || (!fixtureMode && (!videoPath || !documentPath))}>{busy ? '正在生成效果…' : startButtonLabel}</button></div></div></div>
 }
-
 export default App

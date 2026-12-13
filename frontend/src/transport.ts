@@ -62,9 +62,11 @@ export type Capability =
   | 'artifact_current'
   | 'select_media_file'
   | 'select_transcript_file'
+  | 'select_document_file'
   | 'import_project'
   | 'import_project_files'
   | 'import_project_video'
+  | 'import_project_document'
   | 'get_history'
   | 'apply_history'
 export interface TimeRange {
@@ -182,6 +184,11 @@ export interface ImportProjectVideoRequest {
   readonly projectId: string
   readonly videoPath: string
 }
+export interface ImportProjectDocumentRequest {
+  readonly projectId: string
+  readonly videoPath: string
+  readonly documentPath: string
+}
 export interface ImportProjectResponse {
   readonly projectId: string
   readonly revision: bigint
@@ -220,6 +227,10 @@ export interface WireOp {
   readonly index?: number
   readonly overlay_snapshot?: readonly WireOverlay[]
   readonly clip_snapshot?: readonly { readonly id: string; readonly asset_id: string; readonly source: WireRange }[]
+  readonly start_word_id?: string
+  readonly end_word_id?: string
+  readonly reason?: string
+  readonly confidence?: number
 }
 export interface WireTurn {
   readonly id: string
@@ -279,9 +290,11 @@ export interface Transport {
   applyHistory?(request: HistoryActionRequest): Promise<TransportResponse<HistoryActionResponse>>
   selectMediaFile?(): Promise<TransportResponse<FileSelectionResponse>>
   selectTranscriptFile?(): Promise<TransportResponse<FileSelectionResponse>>
+  selectDocumentFile?(): Promise<TransportResponse<FileSelectionResponse>>
   importProject(request: ImportProjectRequest): Promise<TransportResponse<ImportProjectResponse>>
   importProjectFiles?(request: ImportProjectFilesRequest): Promise<TransportResponse<ImportProjectResponse>>
   importProjectVideo?(request: ImportProjectVideoRequest): Promise<TransportResponse<ImportProjectResponse>>
+  importProjectDocument?(request: ImportProjectDocumentRequest): Promise<TransportResponse<ImportProjectResponse>>
 }
 
 /**
@@ -317,6 +330,7 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'import_project': return WailsService.Service.ImportProject(request as { project_id: string; video_path: string; transcript_json: string | null })
         case 'import_project_files': return WailsService.Service.ImportProjectFiles(request as { project_id: string; video_path: string; transcript_path: string })
         case 'import_project_video': return WailsService.Service.ImportProjectVideo(request as { project_id: string; video_path: string })
+        case 'import_project_document': return WailsService.Service.ImportProjectDocument(request as { project_id: string; video_path: string; document_path: string })
         case 'get_history': return WailsService.Service.GetHistory(request as { project_id: string })
         case 'apply_history': return WailsService.Service.ApplyHistory(request as { project_id: string; direction: string })
         default: throw new TransportProtocolError(`unsupported Wails capability: ${capability}`)
@@ -698,6 +712,11 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
       if (typeof path !== 'string') throw new TransportProtocolError('selected transcript path must be a string')
       return path.length > 0 ? { ok: true, data: { path } } : { ok: false, error: { code: 'selection_cancelled', message: 'transcript file selection was cancelled' } }
     },
+    selectDocumentFile: async () => {
+      const path = await invoker.invoke('select_document_file', {})
+      if (typeof path !== 'string') throw new TransportProtocolError('selected document path must be a string')
+      return path.length > 0 ? { ok: true, data: { path } } : { ok: false, error: { code: 'selection_cancelled', message: 'document file selection was cancelled' } }
+    },
     getTranscriptRange: (request) => call('get_transcript_range', { range: requestRange(request.range) }, decodeTranscriptRange),
     findWords: (request) => call('find_words', request, decodeFindWords),
     getScenePlan: (request = {}) => call('get_scene_plan', request, decodeScenePlan),
@@ -737,6 +756,11 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
       project_id: request.projectId,
       video_path: request.videoPath,
       transcript_path: request.transcriptPath,
+    }, decodeImportProject),
+    importProjectDocument: (request) => call('import_project_document', {
+      project_id: request.projectId,
+      video_path: request.videoPath,
+      document_path: request.documentPath,
     }, decodeImportProject),
     importProjectVideo: (request) => call('import_project_video', {
       project_id: request.projectId,

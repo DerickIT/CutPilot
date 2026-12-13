@@ -82,6 +82,10 @@ export function ImportProject(request: $models.importProjectRequest): $Cancellab
     return $Call.ByID(931542102, request);
 }
 
+export function ImportProjectDocument(request: $models.importProjectDocumentRequest): $CancellablePromise<$models.importProjectEnvelope> {
+    return $Call.ByID(2452908427, request);
+}
+
 export function ImportProjectFiles(request: $models.importProjectFilesRequest): $CancellablePromise<$models.importProjectEnvelope> {
     return $Call.ByID(549286489, request);
 }
@@ -126,6 +130,10 @@ export function RetryJob(request: $models.JobRequest): $CancellablePromise<$mode
 
 export function SearchTemplates(request: $models.searchTemplatesRequest): $CancellablePromise<$models.searchTemplatesEnvelope> {
     return $Call.ByID(1489209023, request);
+}
+
+export function SelectDocumentFile(): $CancellablePromise<string> {
+    return $Call.ByID(3070062519);
 }
 
 export function SelectMediaFile(): $CancellablePromise<string> {

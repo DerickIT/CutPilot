@@ -106,6 +106,24 @@ func TestImportProjectVideoRejectsEditsMadeDuringASR(t *testing.T) {
 	}
 }
 
+func TestImportProjectDocumentGeneratesWordsAndEffects(t *testing.T) {
+	service, videoPath := testImportService(t, false)
+	documentPath := t.TempDir() + string(os.PathSeparator) + "文稿.txt"
+	if err := os.WriteFile(documentPath, []byte("# 开场\n这是第一段文稿。\n\n这是第二段文稿。"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response := service.ImportProjectDocument(importProjectDocumentRequest{ProjectID: "fixture-project", VideoPath: videoPath, DocumentPath: documentPath})
+	if !response.OK || response.Data == nil || response.Data.WordCount == 0 {
+		t.Fatalf("document import response = %#v", response)
+	}
+	if len(service.project.State.Words) == 0 || len(service.project.State.Overlays) != 2 {
+		t.Fatalf("document import state = %#v", service.project.State)
+	}
+	if service.project.State.Overlays[0].TemplateID != "builtin/chapter@0.1.0" {
+		t.Fatalf("document effects = %#v", service.project.State.Overlays)
+	}
+}
+
 func testImportService(t *testing.T, persistent bool) (*Service, string) {
 	t.Helper()
 	videoPath := t.TempDir() + string(os.PathSeparator) + "视频.mp4"

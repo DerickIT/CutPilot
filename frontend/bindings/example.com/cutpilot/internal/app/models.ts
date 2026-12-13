@@ -216,6 +216,12 @@ export interface importProjectData {
     "word_count": number;
 }
 
+export interface importProjectDocumentRequest {
+    "project_id": string;
+    "video_path": string;
+    "document_path": string;
+}
+
 export interface importProjectEnvelope {
     "ok": boolean;
     "data"?: importProjectData | null;
@@ -352,6 +358,10 @@ export interface wireOp {
     "overlay"?: wireOverlay | null;
     "id"?: string;
     "word_id"?: string;
+    "start_word_id"?: string;
+    "end_word_id"?: string;
+    "reason"?: string;
+    "confidence"?: number;
     "text"?: string;
     "words"?: wireWord[] | null;
     "source"?: wireRange;

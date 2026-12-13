@@ -148,6 +148,10 @@ type wireOp struct {
 	Overlay         *wireOverlay  `json:"overlay,omitempty"`
 	ID              string        `json:"id,omitempty"`
 	WordID          string        `json:"word_id,omitempty"`
+	StartWordID     string        `json:"start_word_id,omitempty"`
+	EndWordID       string        `json:"end_word_id,omitempty"`
+	Reason          string        `json:"reason,omitempty"`
+	Confidence      float64       `json:"confidence,omitempty"`
 	Text            string        `json:"text,omitempty"`
 	Words           []wireWord    `json:"words,omitempty"`
 	Source          wireRange     `json:"source,omitempty"`
@@ -270,13 +274,16 @@ type dispatchTurnEnvelope struct {
 }
 
 type importProjectRequest struct {
-	ProjectID      string `json:"project_id"`
-	VideoPath      string `json:"video_path"`
-	TranscriptJSON []byte `json:"transcript_json"`
-	ProjectID      string  `json:"project_id"`
-	VideoPath      string  `json:"video_path"`
-	TranscriptJSON []byte  `json:"transcript_json"`
-	BaseRevision   *uint64 `json:"-"`
+	ProjectID      string           `json:"project_id"`
+	VideoPath      string           `json:"video_path"`
+	TranscriptJSON []byte           `json:"transcript_json"`
+	BaseRevision   *uint64          `json:"-"`
+	Overlays       []domain.Overlay `json:"-"`
+}
+type importProjectDocumentRequest struct {
+	ProjectID    string `json:"project_id"`
+	VideoPath    string `json:"video_path"`
+	DocumentPath string `json:"document_path"`
 }
 
 type importProjectData struct {
@@ -350,6 +357,13 @@ func (s *Service) SelectTranscriptFile() string {
 	}
 	return result
 }
+func (s *Service) SelectDocumentFile() string {
+	result, err := application.Get().Dialog.OpenFile().SetTitle("选择普通文稿").AddFilter("文稿文件", "*.txt;*.md").PromptForSingleSelection()
+	if err != nil {
+		return ""
+	}
+	return result
+}
 
 type importProjectFilesRequest struct {
 	ProjectID      string `json:"project_id"`
@@ -359,6 +373,36 @@ type importProjectFilesRequest struct {
 type importProjectVideoRequest struct {
 	ProjectID string `json:"project_id"`
 	VideoPath string `json:"video_path"`
+}
+
+func (s *Service) ImportProjectDocument(request importProjectDocumentRequest) importProjectEnvelope {
+	file, err := os.Open(request.DocumentPath)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "document_unavailable", Path: "document_path", Message: "manuscript file is unavailable"}}
+	}
+	defer file.Close()
+	data, err := transcript.ReadBounded(file)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "document_invalid", Path: "document_path", Message: err.Error()}}
+	}
+	s.mu.Lock()
+	probe := s.probe
+	s.mu.Unlock()
+	if probe == nil {
+		probe, err = media.NewProbeService(media.ProbeConfig{ExecutablePath: resolveToolPath("CUTPILOT_MEDIA_FFPROBE_PATH", "ffprobe")})
+		if err != nil {
+			return importProjectEnvelope{Error: &wireError{Code: "probe_failed", Path: "video_path", Message: "media probe is unavailable"}}
+		}
+	}
+	imported, err := media.ImportSource(context.Background(), probe, request.VideoPath)
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "media_unavailable", Path: "video_path", Message: err.Error()}}
+	}
+	transcriptJSON, overlays, err := buildDocumentTranscript(data, domain.US(imported.Probe.DurationUS))
+	if err != nil {
+		return importProjectEnvelope{Error: &wireError{Code: "document_invalid", Path: "document_path", Message: err.Error()}}
+	}
+	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: transcriptJSON, Overlays: overlays})
 }
 
 // ImportProjectVideo probes local media, generates a strict timed transcript
@@ -402,7 +446,6 @@ func (s *Service) ImportProjectVideo(request importProjectVideoRequest) importPr
 	if err != nil {
 		return importProjectEnvelope{Error: &wireError{Code: "asr_failed", Path: "video_path", Message: err.Error()}}
 	}
-	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: transcriptJSON})
 	return s.ImportProject(importProjectRequest{ProjectID: request.ProjectID, VideoPath: request.VideoPath, TranscriptJSON: transcriptJSON, BaseRevision: &baseRevision})
 }
 
@@ -465,6 +508,9 @@ func (s *Service) ImportProject(request importProjectRequest) importProjectEnvel
 		domain.Op{Kind: domain.OpAddClip, Clip: &imported.Clip},
 		domain.Op{Kind: domain.OpSetTranscript, Words: words},
 	)
+	for _, overlay := range request.Overlays {
+		ops = append(ops, domain.Op{Kind: domain.OpAddOverlay, Overlay: &overlay})
+	}
 	turn := domain.Turn{
 		ID:           request.ProjectID + ":import:" + strconv.FormatUint(baseRevision, 10) + ":" + imported.Asset.ID,
 		ProjectID:    request.ProjectID,
@@ -588,8 +634,61 @@ func (s *Service) GetTemplateSchema(request templateSchemaRequest) templateSchem
 	return okSchema(templateSchemaResponse{Schema: json.RawMessage(`{"type":"object","properties":{}}`)})
 }
 
+const cleanupPauseThresholdUS domain.US = 1_200_000
+
+// cleanupProposalOps returns one deterministic proposal for each adjacent pair
+// whose source gap is at least 1.2 seconds. When clips are provided, a gap is
+// eligible only while its complete source range remains retained. Confidence
+// is intentionally fixed for this rule: the proposal is a timing heuristic,
+// not a model prediction.
+func cleanupProposalOps(words []domain.Word, clips []domain.Clip) []wireOp {
+	ordered := append([]domain.Word(nil), words...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].Source.Start != ordered[j].Source.Start {
+			return ordered[i].Source.Start < ordered[j].Source.Start
+		}
+		if ordered[i].Source.End != ordered[j].Source.End {
+			return ordered[i].Source.End < ordered[j].Source.End
+		}
+		return ordered[i].ID < ordered[j].ID
+	})
+
+	proposals := make([]wireOp, 0)
+	for i := 1; i < len(ordered); i++ {
+		previous, next := ordered[i-1], ordered[i]
+		gap := next.Source.Start - previous.Source.End
+		if gap < cleanupPauseThresholdUS {
+			continue
+		}
+		if len(clips) > 0 && !sourceRangeRetained(domain.Range{Start: previous.Source.End, End: next.Source.Start}, clips) {
+			continue
+		}
+		proposals = append(proposals, wireOp{
+			Kind:        "cleanup_proposal",
+			ID:          "cleanup-pause-" + previous.ID + "-" + next.ID,
+			StartWordID: previous.ID,
+			EndWordID:   next.ID,
+			Reason:      "long_pause",
+			Confidence:  0.9,
+			Source:      wireRange{StartUS: strconv.FormatInt(int64(previous.Source.End), 10), EndUS: strconv.FormatInt(int64(next.Source.Start), 10)},
+		})
+	}
+	return proposals
+}
+
+func sourceRangeRetained(source domain.Range, clips []domain.Clip) bool {
+	for _, clip := range clips {
+		if source.Start >= clip.Source.Start && source.End <= clip.Source.End {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) GetCleanupProposals() cleanupProposalsEnvelope {
-	return okCleanup(cleanupProposalsResponse{Ops: []wireOp{}})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return okCleanup(cleanupProposalsResponse{Ops: cleanupProposalOps(s.project.State.Words, s.project.State.Clips)})
 }
 
 // InspectPreviewFrame validates the requested project revision and timestamp,
