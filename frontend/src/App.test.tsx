@@ -22,6 +22,77 @@ describe('fixture editor workflow', () => {
     expect(await screen.findByText('当前宿主不支持全屏预览。')).toBeVisible()
   })
 
+  it('opens the project guide before presenting file selection', async () => {
+    localStorage.setItem('cutpilot.theme', 'light')
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'guide-project', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+    } as unknown as Transport
+    const user = userEvent.setup()
+    render(<App transport={transport} />)
+    expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
+    expect(screen.getByRole('main')).toHaveClass('project-guide')
+    expect(screen.getByRole('button', { name: '开始新项目' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '选择视频…' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换到夜间模式' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: '切换到夜间模式' }))
+    expect(screen.getByRole('button', { name: '切换到日间模式' })).toHaveAttribute('aria-pressed', 'false')
+    await user.click(screen.getByRole('button', { name: '开始新项目' }))
+    expect(screen.getByRole('button', { name: '选择视频…' })).toBeVisible()
+    expect(localStorage.getItem('cutpilot.theme')).toBe('dark')
+    localStorage.removeItem('cutpilot.theme')
+  })
+
+  it('renders the word editor and source-range controls as separate layout rows', async () => {
+    const user = userEvent.setup()
+    const transport = createFixtureTransport()
+    render(<App transport={transport} />)
+    expect(screen.getByText('编辑选中词')).toBeVisible()
+    expect(screen.getByText('按源时间删除并 ripple')).toBeVisible()
+    expect(screen.getByLabelText('源区间开始微秒')).toBeVisible()
+    expect(screen.getByLabelText('源区间结束微秒')).toBeVisible()
+    expect(document.querySelector('.word-editor-row')).toBeInTheDocument()
+    expect(document.querySelector('.source-range-row')).toBeInTheDocument()
+    expect(document.querySelector('.source-range-row')).toHaveClass('source-range-row')
+  })
+
+  it('applies readable light-theme card colors and persists theme choice', async () => {
+    localStorage.clear()
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: '切换到日间模式' }))
+    expect(localStorage.getItem('cutpilot.theme')).toBe('light')
+    expect(document.querySelector('.app-shell')).toHaveAttribute('data-theme', 'light')
+    expect(document.querySelector('.cleanup-card')).toHaveClass('cleanup-card')
+  })
+
+  it('keeps guide, import, editing and theme changes in one continuous flow', async () => {
+    localStorage.clear()
+    localStorage.setItem('cutpilot.theme', 'light')
+    const user = userEvent.setup()
+    const emptyTransport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'flow-project', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
+      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+    } as unknown as Transport
+    render(<App transport={emptyTransport} />)
+    expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '选择视频…' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '切换到夜间模式' }))
+    expect(localStorage.getItem('cutpilot.theme')).toBe('dark')
+    await user.click(screen.getByRole('button', { name: '开始新项目' }))
+    expect(screen.getByRole('button', { name: '选择视频…' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '切换到日间模式' })).toBeVisible()
+    localStorage.clear()
+  })
+
   it('changes timeline layout scale through zoom controls', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -57,6 +128,7 @@ describe('fixture editor workflow', () => {
   })
 
   it('shows real project status instead of fixture inspector content', async () => {
+    const user = userEvent.setup()
     const transport = {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),

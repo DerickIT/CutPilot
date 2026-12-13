@@ -47,6 +47,10 @@ function App({ transport }: AppProps) {
   const [projection, setProjection] = useState<ProjectProjection>(transport === undefined ? fixtureProjection : emptyProjection)
   const [loadState, setLoadState] = useState<'fixture' | 'loading' | 'ready' | 'error'>(transport === undefined ? 'fixture' : 'loading')
   const hasMainMedia = projection.items.some((item) => item.lane === 'main')
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => window.localStorage.getItem('cutpilot.theme') === 'light' ? 'light' : 'dark')
+  const [exportOutputPath, setExportOutputPath] = useState('')
+  const [projectGuideStarted, setProjectGuideStarted] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
   const canExport = transport === undefined || (loadState === 'ready' && hasMainMedia)
   const [step, setStep] = useState<Step>('import')
   const [activeTab, setActiveTab] = useState<'transcript' | 'scenes'>('transcript')
@@ -63,10 +67,9 @@ function App({ transport }: AppProps) {
   const [selectedTemplate, setSelectedTemplate] = useState(initialProjection.templates[0]?.id ?? '')
   const [templateFilter, setTemplateFilter] = useState('全部')
   const [showImport, setShowImport] = useState(transport === undefined)
-  const isImportWelcome = transport !== undefined && loadState === 'ready' && !hasMainMedia
-  const [isExporting, setIsExporting] = useState(false)
+  const isProjectGuide = transport !== undefined && loadState === 'ready' && !hasMainMedia && !projectGuideStarted
+  const isImportWelcome = transport !== undefined && loadState === 'ready' && !hasMainMedia && projectGuideStarted
   const [exportProgress, setExportProgress] = useState(0)
-  const [exportOutputPath, setExportOutputPath] = useState('')
   const [exportStatus, setExportStatus] = useState<'idle' | 'running' | 'completed' | 'failed' | 'cancelled'>('idle')
   const [exportRetryAvailable, setExportRetryAvailable] = useState(false)
   const [previewFrame, setPreviewFrame] = useState<string | null>(null)
@@ -99,6 +102,10 @@ function App({ transport }: AppProps) {
     document.addEventListener('fullscreenchange', updateFullscreen)
     return () => document.removeEventListener('fullscreenchange', updateFullscreen)
   }, [])
+  useEffect(() => {
+    window.localStorage.setItem('cutpilot.theme', theme)
+  }, [theme])
+
 
   useEffect(() => {
     let cancelled = false
@@ -861,8 +868,11 @@ function App({ transport }: AppProps) {
     if (nextStep === 'scenes') setActiveTab('scenes')
   }
 
+  if (isProjectGuide) {
+    return <ProjectGuide theme={theme} onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} onStart={() => setProjectGuideStarted(true)} />
+  }
   if (isImportWelcome) {
-    return <ImportWelcome transport={activeTransport} projectId={projection.projectId} onImported={async () => {
+    return <ImportWelcome theme={theme} onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} transport={activeTransport} projectId={projection.projectId} onImported={async () => {
       const refreshed = await refreshProjectAndHistory()
       setSelectedWordId(refreshed.words[0]?.id ?? '')
       setWordDraft(refreshed.words[0]?.text ?? '')
@@ -873,7 +883,7 @@ function App({ transport }: AppProps) {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <header className="topbar">
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
@@ -887,6 +897,7 @@ function App({ transport }: AppProps) {
           ))}
         </nav>
         <div className="top-actions">
+          <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} aria-label={`切换到${theme === 'dark' ? '日间' : '夜间'}模式`} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☀ 日间' : '☾ 夜间'}</button>
           <span className="offline-pill"><span className="status-dot" />离线可用</span>
         </div>
       </header>
@@ -1013,7 +1024,17 @@ function TranscriptPanel({ words, selectedWordId, onSelect, wordDraft, onWordDra
       return ranges.some((range) => start < range.end && cursor > range.start)
     })
   }, [query, words])
-  return <div className="transcript-panel"><div className="transcript-meta"><span>{words.length} 个转写词</span><input type="search" aria-label="搜索转写" placeholder="搜索转写" value={query} onChange={(event) => setQuery(event.target.value)} /></div><div className="transcript-scroll">{words.length === 0 ? <div className="inline-empty transcript-empty">尚未导入转写。请点击顶部“导入”选择 timed JSON。</div> : visibleWords.map((word, index) => <button key={word.id} className={`word ${selectedWordId === word.id ? 'is-current' : ''}`} onClick={() => onSelect(word.id, Number(word.startUs))} aria-label={`选择转写词 ${word.text}`}>{word.text}{index % 16 === 15 && <span className="line-break" />}</button>)}</div><div className="word-editor"><label htmlFor="transcript-word-editor">编辑选中词</label><div className="word-editor-row"><input id="transcript-word-editor" aria-label="编辑选中词" value={wordDraft} onChange={(event) => onWordDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void onSaveWord() } }} /><button className="primary-button small" onClick={() => void onSaveWord()} disabled={isSavingWord || wordDraft.trim().length === 0}>{isSavingWord ? '保存中…' : '保存文字'}</button></div>{onRippleDelete && <button className="secondary-button small" onClick={() => void onRippleDelete()} disabled={isCuttingWord || !selectedWordId}>{isCuttingWord ? '删除并拼接中…' : '删除所选词并 ripple 拼接'}</button>}{onSourceRangeDelete && <div className="source-range-editor"><label htmlFor="source-range-start">按源时间删除并 ripple</label><div className="source-range-row"><input id="source-range-start" aria-label="源区间开始微秒" inputMode="numeric" value={sourceRangeStart ?? ''} onChange={(event) => onSourceRangeStartChange?.(event.target.value)} placeholder="开始微秒" /><input aria-label="源区间结束微秒" inputMode="numeric" value={sourceRangeEnd ?? ''} onChange={(event) => onSourceRangeEndChange?.(event.target.value)} placeholder="结束微秒" /><button className="secondary-button small" onClick={() => void onSourceRangeDelete()} disabled={isCuttingWord}>{isCuttingWord ? '处理中…' : '删除区间'}</button></div></div>}</div>{showFixtureCleanup ? !cleanupResolved ? <div className="cleanup-card"><div className="cleanup-title"><span className="sparkle">✦</span><strong>清理建议</strong><span className="count-badge">{pendingCleanupCount}</span></div><p>发现 {pendingCleanupCount} 处可能的停顿或语气词。原文不会被删除。</p><div className="diff-row"><span className="diff-label">原文</span><span>大家好，欢迎回到今天的课程</span></div><div className="diff-row suggested"><span className="diff-label">建议</span><span>大家好，欢迎回到今天的课程</span><em>保留停顿</em></div><div className="cleanup-actions"><button className="primary-button small" onClick={onResolve}>确认 {pendingCleanupCount} 项</button><button className="text-button" onClick={onRestore}>稍后处理</button></div></div> : <div className="resolved-card"><span>✓</span><div><strong>建议已处理</strong><small>可从撤销或版本记录恢复</small></div><button className="text-button" onClick={onRestore}>恢复</button></div> : <div className="inline-empty">当前项目没有可审核的自动清理建议。选择转写词后，可删除其源区间并 ripple 拼接。</div>}</div>
+  return <div className="transcript-panel">
+    <div className="transcript-meta"><span>{words.length} 个转写词</span><input type="search" aria-label="搜索转写" placeholder="搜索转写" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <div className="transcript-scroll">{words.length === 0 ? <div className="inline-empty transcript-empty">尚未导入转写。请点击顶部“导入”选择 timed JSON。</div> : visibleWords.map((word) => <button key={word.id} className={`word ${selectedWordId === word.id ? 'is-current' : ''}`} onClick={() => onSelect(word.id, Number(word.startUs))} aria-label={`选择转写词 ${word.text}`}>{word.text}</button>)}</div>
+    <div className="word-editor">
+      <label htmlFor="transcript-word-editor">编辑选中词</label>
+      <div className="word-editor-row"><input id="transcript-word-editor" aria-label="编辑选中词" value={wordDraft} onChange={(event) => onWordDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void onSaveWord() } }} /><button className="primary-button small" onClick={() => void onSaveWord()} disabled={isSavingWord || wordDraft.trim().length === 0}>{isSavingWord ? '保存中…' : '保存文字'}</button></div>
+      {onRippleDelete && <button className="secondary-button small word-ripple-button" onClick={() => void onRippleDelete()} disabled={isCuttingWord || !selectedWordId}>{isCuttingWord ? '删除并拼接中…' : '删除所选词并 ripple 拼接'}</button>}
+      {onSourceRangeDelete && <div className="source-range-editor"><label htmlFor="source-range-start">按源时间删除并 ripple</label><div className="source-range-row"><input id="source-range-start" aria-label="源区间开始微秒" inputMode="numeric" value={sourceRangeStart ?? ''} onChange={(event) => onSourceRangeStartChange?.(event.target.value)} placeholder="开始微秒" /><input aria-label="源区间结束微秒" inputMode="numeric" value={sourceRangeEnd ?? ''} onChange={(event) => onSourceRangeEndChange?.(event.target.value)} placeholder="结束微秒" /><button className="secondary-button small" onClick={() => void onSourceRangeDelete()} disabled={isCuttingWord}>{isCuttingWord ? '处理中…' : '删除区间'}</button></div></div>}
+    </div>
+    {showFixtureCleanup ? !cleanupResolved ? <div className="cleanup-card"><div className="cleanup-title"><span className="sparkle">✦</span><strong>清理建议</strong><span className="count-badge">{pendingCleanupCount}</span></div><p>发现 {pendingCleanupCount} 处可能的停顿或语气词。原文不会被删除。</p><div className="diff-row"><span className="diff-label">原文</span><span>大家好，欢迎回到今天的课程</span></div><div className="diff-row suggested"><span className="diff-label">建议</span><span>大家好，欢迎回到今天的课程</span><em>保留停顿</em></div><div className="cleanup-actions"><button className="primary-button small" onClick={onResolve}>确认 {pendingCleanupCount} 项</button><button className="text-button" onClick={onRestore}>稍后处理</button></div></div> : <div className="resolved-card"><span>✓</span><div><strong>建议已处理</strong><small>可从撤销或版本记录恢复</small></div><button className="text-button" onClick={onRestore}>恢复</button></div> : <div className="inline-empty">当前项目没有可审核的自动清理建议。选择转写词后，可删除其源区间并 ripple 拼接。</div>}
+  </div>
 }
 
 function ScenesPanel({ timelineItems, onSelectOverlay }: { timelineItems: readonly { id: string; lane: Lane; label: string; startUs: bigint; endUs: bigint }[]; onSelectOverlay: (id: string, start: number) => void }) {
@@ -1094,7 +1115,25 @@ function Timeline({ timelineState, currentUs, selectedWordId, selectedOverlayId,
   return <section className="timeline-panel" aria-label="五轨时间线"><div className="timeline-header"><div><p className="overline">时间线</p><strong>轻量编辑</strong><span className="timeline-hint">拖动片段或手柄调整范围</span></div><div className="timeline-controls"><button aria-label="缩小时间线" onClick={() => setScale((value) => Math.max(1, value / 1.25))} disabled={scale <= 1}>−</button><span>{Math.round(scale * 100)}%</span><button aria-label="放大时间线" onClick={() => setScale((value) => Math.min(4, value * 1.25))} disabled={scale >= 4}>＋</button></div></div><div className="timeline-scroll"><div className="timeline-body" style={{ width: `${scale * 100}%` }}><div className="ruler-label" aria-hidden="true" /><div className="ruler" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{ticks.map((tick) => <span key={tick} style={{ left: `${tick * 10}%` }}>{formatTime(tick * duration / 10)}</span>)}</div>{(Object.keys(laneLabels) as Lane[]).map((lane) => <div className="timeline-row" key={lane}><div className="lane-label">{laneLabels[lane]}</div><div className="lane-track" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onSeek(((event.clientX - rect.left) / rect.width) * duration) }}>{lane === 'main' && timelineState.items.filter((item) => item.lane === 'main').map((item) => <div key={item.id} className="timeline-clip main-clip" style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }}><span>{item.label}</span><i /><i /><i /><i /></div>)}{lane === 'overlay' && timelineState.items.filter((item) => item.lane === 'overlay').map((item) => <div key={item.id} className={`timeline-clip overlay-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}{lane === 'captions' && <>{timelineState.items.filter((item) => item.lane === 'captions').map((item) => <div key={item.id} className={`timeline-clip caption-clip ${selectedOverlayId === item.id ? 'is-selected' : ''}`} style={{ left: `${clipLayout(item.id).left}%`, width: `${clipLayout(item.id).width}%` }} onPointerDown={(event) => startClipEdit(event, item.id, 'move')} onPointerMove={updateClipEdit} onPointerUp={finishClipEdit} onPointerCancel={() => setDrag(null)} onClick={(event) => { event.stopPropagation(); onSelectOverlay(item.id) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? -250_000n : -33_333n) } if (event.key === 'ArrowRight') { event.preventDefault(); onMoveItem(item.id, event.shiftKey ? 250_000n : 33_333n) } }} role="group" tabIndex={0} aria-label={`${item.label}片段，可拖动调整时间`}><span>{item.label}</span><button type="button" className="resize-handle left" aria-label={`${item.label}开始手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'start')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'start') }} /><button type="button" className="resize-handle right" aria-label={`${item.label}结束手柄`} onPointerDown={(event) => startClipEdit(event, item.id, 'end')} onKeyDown={(event) => { event.stopPropagation(); updateHandleFromKeyboard(event, item.id, 'end') }} /></div>)}</>}{lane === 'sfx' && <div className="inline-empty timeline-empty-lane">P0 暂无音效</div>}{lane === 'bgm' && <div className="inline-empty timeline-empty-lane">P0 暂无背景音乐</div>}</div></div>)}<div className="playhead" style={{ left: `calc(92px + (100% - 92px) * ${currentUs / duration})` }}><span>{formatTime(currentUs)}</span><b /></div><div className="selected-range" style={{ left: `calc(92px + (100% - 92px) * ${selectedRangeLeft / 100})`, width: `calc((100% - 92px) * ${selectedRangeWidth / 100})` }} /></div></div><div className="timeline-footer"><span><span className="legend-dot purple" />已选范围</span><span><span className="legend-dot blue" />可编辑片段</span><span>⌘ + Z 撤销</span><span className="timeline-duration">{formatTime(Number(timelineState.durationUs))} 总时长</span></div></section>
 }
 
-function ImportWelcome({ transport, projectId, onImported }: { transport: Transport; projectId: string; onImported: () => Promise<void> }) {
+function ProjectGuide({ theme, onToggleTheme, onStart }: { theme: 'dark' | 'light'; onToggleTheme: () => void; onStart: () => void }) {
+  return <main className="project-guide" data-theme={theme}>
+    <header className="welcome-header"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><div><strong>CutPilot</strong><span className="brand-subtitle">本地视频工作室</span></div></div><div className="welcome-header-actions"><button className="theme-toggle" type="button" onClick={onToggleTheme} aria-label={`切换到${theme === 'dark' ? '日间' : '夜间'}模式`} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☀ 日间' : '☾ 夜间'}</button><span className="offline-pill"><span className="status-dot" />本地处理 · 不自动上传</span></div></header>
+    <section className="guide-content" aria-labelledby="guide-title">
+      <p className="overline">三步完成一条口播剪辑</p>
+      <h1 id="guide-title">从素材到成片，按步骤完成</h1>
+      <p className="guide-intro">先导入本地视频和 timed JSON，再校对与剪辑，最后预览并导出。素材只在本机处理。</p>
+      <ol className="guide-steps" aria-label="剪辑步骤">
+        <li><span>01</span><div><strong>导入素材</strong><p>选择视频和带微秒时间戳的转写文件。</p></div></li>
+        <li><span>02</span><div><strong>校对与剪辑</strong><p>修改转写，按词或源时间删除片段；每次修改都可撤销。</p></div></li>
+        <li><span>03</span><div><strong>预览与导出</strong><p>播放拼接后的成片，确认后导出本地 MP4。</p></div></li>
+      </ol>
+      <button className="primary-button guide-start" onClick={onStart}>开始新项目</button>
+    </section>
+    <footer className="welcome-footer"><span>MP4 · MOV · MKV · AVI · timed JSON</span><span>视频与转写不会自动上传</span></footer>
+  </main>
+}
+
+function ImportWelcome({ theme, onToggleTheme, transport, projectId, onImported }: { theme: 'dark' | 'light'; onToggleTheme: () => void; transport: Transport; projectId: string; onImported: () => Promise<void> }) {
   const [videoPath, setVideoPath] = useState('')
   const [transcriptPath, setTranscriptPath] = useState('')
   const [error, setError] = useState('')
@@ -1160,8 +1199,8 @@ function ImportWelcome({ transport, projectId, onImported }: { transport: Transp
     else void startImport()
   }
 
-  return <main className="import-welcome">
-    <header className="welcome-header"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><div><strong>CutPilot</strong><span className="brand-subtitle">本地视频工作室</span></div></div><span className="offline-pill"><span className="status-dot" />本地处理 · 不自动上传</span></header>
+  return <main className="import-welcome" data-theme={theme}>
+    <header className="welcome-header"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><div><strong>CutPilot</strong><span className="brand-subtitle">本地视频工作室</span></div></div><div className="welcome-header-actions"><button className="theme-toggle" type="button" onClick={onToggleTheme} aria-label={`切换到${theme === 'dark' ? '日间' : '夜间'}模式`} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☀ 日间' : '☾ 夜间'}</button><span className="offline-pill"><span className="status-dot" />本地处理 · 不自动上传</span></div></header>
     <section className="welcome-content" aria-labelledby="welcome-title">
       <p className="overline">新建剪辑项目</p>
       <h1 id="welcome-title">开始剪辑你的口播视频</h1>
