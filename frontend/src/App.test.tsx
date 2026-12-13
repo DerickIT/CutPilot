@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from './App'
 import { fixtureMeta, fixtureProject } from './fixture'
-import { createFixtureTransport, type Transport, type WireTurn } from './transport'
+import { createFixtureTransport, type Transport, type WireOp, type WireTurn } from './transport'
 
 describe('fixture editor workflow', () => {
   it('routes workflow steps to the matching editor surface', async () => {
@@ -142,7 +142,7 @@ describe('fixture editor workflow', () => {
     await user.click(screen.getByRole('button', { name: '开始新项目' }))
     expect(await screen.findByRole('heading', { name: '视频加文稿，自动生成效果' })).toBeVisible()
     expect(screen.getByRole('main')).toHaveClass('import-welcome')
-    expect(screen.getByRole('button', { name: '开始生成效果' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '用 AI 网关解析视频' })).toBeDisabled()
     expect(screen.queryByRole('dialog', { name: /导入你的第一段素材/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '识别模式' })).not.toBeInTheDocument()
   })
@@ -192,7 +192,7 @@ describe('fixture editor workflow', () => {
     expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '开始新项目' }))
     expect(screen.getByRole('heading', { name: '视频加文稿，自动生成效果' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '开始生成效果' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '用 AI 网关解析视频' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /04 预览/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '导出视频 ↗' })).not.toBeInTheDocument()
   })
@@ -372,6 +372,140 @@ describe('fixture editor workflow', () => {
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.getByText('已取消导出任务，可以继续编辑。')).toBeVisible()
   })
+  it('applies transport cleanup proposals as one reviewed atomic turn', async () => {
+    const user = userEvent.setup()
+    let revision = 4n
+    let applied = false
+    let submitted: WireTurn | null = null
+    const proposals: WireOp[] = [
+      {
+        kind: 'cleanup_proposal',
+        id: 'cleanup-a',
+        start_word_id: 'word-a',
+        end_word_id: 'word-b',
+        reason: '检测到长停顿',
+        confidence: 0.9,
+        source: { start_us: '500000', end_us: '1200000' },
+      },
+      {
+        kind: 'cleanup_proposal',
+        id: 'cleanup-b',
+        start_word_id: 'word-b',
+        end_word_id: 'word-c',
+        reason: '检测到第二处长停顿',
+        confidence: 0.9,
+        source: { start_us: '2000000', end_us: '2600000' },
+      },
+    ]
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'cleanup-project', revision, durationUs: 3_000_000n, assetCount: 1, clipCount: 1, wordCount: 3 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
+        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
+        { id: 'word-b', source: { startUs: 1_200_000n, endUs: 2_000_000n }, text: '乙' },
+        { id: 'word-c', source: { startUs: 2_600_000n, endUs: 3_000_000n }, text: '丙' },
+      ] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 3_000_000n } }], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: applied ? [] : proposals } }),
+      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+      dispatchTurn: async ({ turn }: { turn: WireTurn }) => {
+        submitted = turn
+        applied = true
+        revision += 1n
+        return { ok: true as const, data: { revision } }
+      },
+    } as unknown as Transport
+
+    render(<App transport={transport} />)
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '接受全部' }))
+
+    expect(await screen.findByText('已应用 2 条自动清理建议，可通过撤销恢复。')).toBeVisible()
+    expect(submitted).toMatchObject({
+      project_id: 'cleanup-project',
+      base_revision: '4',
+      actor: 'automation.reviewed',
+    })
+    expect((submitted as WireTurn | null)?.ops).toEqual([
+      { kind: 'clip.ripple_delete_range', source: { start_us: '500000', end_us: '1200000' } },
+      { kind: 'clip.ripple_delete_range', source: { start_us: '2000000', end_us: '2600000' } },
+    ])
+  })
+
+  it('rejects a transport cleanup proposal without dispatching a turn', async () => {
+    const user = userEvent.setup()
+    let dispatchCalls = 0
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'reject-project', revision: 2n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
+        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
+        { id: 'word-b', source: { startUs: 1_700_000n, endUs: 2_000_000n }, text: '乙' },
+      ] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [{ kind: 'cleanup_proposal', id: 'cleanup-reject', start_word_id: 'word-a', end_word_id: 'word-b', reason: '长停顿', source: { start_us: '500000', end_us: '1700000' } }] } }),
+      dispatchTurn: async () => { dispatchCalls += 1; return { ok: true as const, data: { revision: 3n } } },
+    } as unknown as Transport
+
+    render(<App transport={transport} />)
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '拒绝清理建议：cleanup-reject' }))
+
+    expect(dispatchCalls).toBe(0)
+    expect(screen.getByText('已暂时隐藏所选自动清理建议；项目内容未改变。')).toBeVisible()
+    expect(screen.getByText('当前没有清理建议。')).toBeVisible()
+  })
+
+  it('blocks overlapping transport cleanup ranges before dispatch', async () => {
+    const user = userEvent.setup()
+    let dispatchCalls = 0
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'overlap-project', revision: 1n, durationUs: 3_000_000n, assetCount: 1, clipCount: 1, wordCount: 3 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
+        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
+        { id: 'word-b', source: { startUs: 1_200_000n, endUs: 1_600_000n }, text: '乙' },
+        { id: 'word-c', source: { startUs: 2_000_000n, endUs: 2_400_000n }, text: '丙' },
+      ] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 3_000_000n } }], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [
+        { kind: 'cleanup_proposal', id: 'cleanup-overlap-a', start_word_id: 'word-a', end_word_id: 'word-b', reason: '第一处停顿', source: { start_us: '500000', end_us: '1800000' } },
+        { kind: 'cleanup_proposal', id: 'cleanup-overlap-b', start_word_id: 'word-b', end_word_id: 'word-c', reason: '第二处停顿', source: { start_us: '1200000', end_us: '2000000' } },
+      ] } }),
+      dispatchTurn: async () => { dispatchCalls += 1; return { ok: true as const, data: { revision: 2n } } },
+    } as unknown as Transport
+
+    render(<App transport={transport} />)
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '接受全部' }))
+
+    expect(dispatchCalls).toBe(0)
+    expect(screen.getByText('所选建议的源时间范围重叠，请逐条应用。')).toBeVisible()
+  })
+
+  it('blocks a transport cleanup proposal without a source range', async () => {
+    const user = userEvent.setup()
+    let dispatchCalls = 0
+    const transport = {
+      projectSummary: async () => ({ ok: true as const, data: { projectId: 'invalid-project', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 } }),
+      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
+        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
+        { id: 'word-b', source: { startUs: 1_700_000n, endUs: 2_000_000n }, text: '乙' },
+      ] } }),
+      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
+      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
+      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [{ kind: 'cleanup_proposal', id: 'cleanup-invalid', start_word_id: 'word-a', end_word_id: 'word-b', reason: '缺少源范围' }] } }),
+      dispatchTurn: async () => { dispatchCalls += 1; return { ok: true as const, data: { revision: 2n } } },
+    } as unknown as Transport
+
+    render(<App transport={transport} />)
+    await screen.findByText('PROJECT / READY')
+    await user.click(screen.getByRole('button', { name: '接受清理建议：cleanup-invalid' }))
+
+    expect(dispatchCalls).toBe(0)
+    expect(screen.getByText('该建议缺少有效源时间范围，无法安全应用。')).toBeVisible()
+  })
+
   it('updates the timeline duration after a real ripple delete', async () => {
     const user = userEvent.setup()
     let revision = 1n

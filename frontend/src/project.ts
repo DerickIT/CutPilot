@@ -296,13 +296,26 @@ export async function loadProjectProjection(transport: Transport): Promise<Proje
   const mappedTemplates = descriptors.length > 0 ? templateCardsFromDescriptors(descriptors) : []
   const wordIDs = new Set(transcriptData.words.map((word) => word.id))
   const proposals = cleanupData.ops.flatMap((op, index) => {
-    const candidate = op as { readonly kind?: unknown; readonly id?: unknown; readonly start_word_id?: unknown; readonly end_word_id?: unknown; readonly reason?: unknown }
+    const candidate = op as { readonly kind?: unknown; readonly id?: unknown; readonly start_word_id?: unknown; readonly end_word_id?: unknown; readonly reason?: unknown; readonly source?: unknown; readonly confidence?: unknown }
     if (candidate.kind !== 'cleanup_proposal' || typeof candidate.id !== 'string' || typeof candidate.start_word_id !== 'string' || typeof candidate.end_word_id !== 'string' || !wordIDs.has(candidate.start_word_id) || !wordIDs.has(candidate.end_word_id)) return []
+    const source = candidate.source as { readonly start_us?: unknown; readonly end_us?: unknown } | undefined
+    let startUs: bigint | undefined
+    let endUs: bigint | undefined
+    try {
+      startUs = typeof source?.start_us === 'string' ? BigInt(source.start_us) : undefined
+      endUs = typeof source?.end_us === 'string' ? BigInt(source.end_us) : undefined
+    } catch {
+      startUs = undefined
+      endUs = undefined
+    }
+    const confidence = typeof candidate.confidence === 'number' && Number.isFinite(candidate.confidence) && candidate.confidence >= 0 && candidate.confidence <= 1 ? candidate.confidence : undefined
     return [{
       id: candidate.id,
       startWordId: candidate.start_word_id,
       endWordId: candidate.end_word_id,
       reason: typeof candidate.reason === 'string' ? candidate.reason : `transport proposal ${index + 1}`,
+      ...(startUs !== undefined && endUs !== undefined ? { sourceRange: { startUs, endUs } } : {}),
+      ...(confidence !== undefined ? { confidence } : {}),
       status: 'pending' as const,
     }]
   })

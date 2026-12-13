@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"example.com/cutpilot/internal/domain"
+	"example.com/cutpilot/internal/gateway"
 	"example.com/cutpilot/internal/jobs"
 	"example.com/cutpilot/internal/media"
 	"example.com/cutpilot/internal/store"
@@ -373,7 +374,9 @@ type importProjectVideoRequest struct {
 	ProjectID string `json:"project_id"`
 	VideoPath string `json:"video_path"`
 }
+
 func (s *Service) ImportProjectGateway(request importProjectVideoRequest) importProjectEnvelope {
+	return s.ImportProjectVideo(request)
 }
 
 func (s *Service) ImportProjectDocument(request importProjectDocumentRequest) importProjectEnvelope {
@@ -437,11 +440,8 @@ func (s *Service) ImportProjectVideo(request importProjectVideoRequest) importPr
 		return importProjectEnvelope{Error: &wireError{Code: "media_unavailable", Path: "video_path", Message: err.Error()}}
 	}
 	if transcriber == nil {
-		executable, _ := os.Executable()
-		transcriber, err = asr.New(asr.Config{Executable: executable})
 		transcriber, err = gateway.New(gateway.Config{FFmpeg: resolveToolPath("CUTPILOT_MEDIA_FFMPEG_PATH", "ffmpeg")})
 		if err != nil {
-			return importProjectEnvelope{Error: &wireError{Code: "asr_unavailable", Path: "video_path", Message: err.Error()}}
 			return importProjectEnvelope{Error: &wireError{Code: "gateway_unavailable", Path: "video_path", Message: err.Error(), Hint: "start the local AI gateway at http://127.0.0.1:3425"}}
 		}
 	}

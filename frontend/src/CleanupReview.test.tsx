@@ -34,7 +34,7 @@ describe('CleanupReview', () => {
     expect(screen.getByLabelText('修改前：嗯我们')).toBeVisible()
     expect(screen.getByLabelText('修改后：我们开始')).toBeVisible()
     expect(screen.getByText('待确认')).toBeVisible()
-    expect(screen.getByText('FIXTURE / MOCK')).toBeVisible()
+    expect(screen.getByText('AUTO / REVIEWABLE')).toBeVisible()
   })
 
   it('sends the individual proposal id for accept, reject, and restore', async () => {

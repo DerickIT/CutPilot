@@ -37,6 +37,8 @@ export interface CleanupProposal {
   readonly startWordId: string;
   readonly endWordId: string;
   readonly reason: string;
+  readonly sourceRange?: TimeRange;
+  readonly confidence?: number;
   readonly status: CleanupProposalStatus;
 }
 
@@ -156,6 +158,9 @@ function sameProposal(left: CleanupProposal, right: CleanupProposal): boolean {
     left.startWordId === right.startWordId &&
     left.endWordId === right.endWordId &&
     left.reason === right.reason &&
+    left.sourceRange?.startUs === right.sourceRange?.startUs &&
+    left.sourceRange?.endUs === right.sourceRange?.endUs &&
+    left.confidence === right.confidence &&
     left.status === right.status
   );
 }

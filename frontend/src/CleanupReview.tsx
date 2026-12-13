@@ -7,7 +7,7 @@ export interface CleanupReviewProps {
   readonly proposals: readonly CleanupProposal[]
   readonly words: readonly TranscriptWord[]
   readonly suggestedTextByProposal: Readonly<Record<string, string>>
-  readonly onDecision: (proposalId: string, decision: CleanupDecision) => void
+  readonly onDecision: (proposalId: string, decision: CleanupDecision) => void | Promise<void>
 }
 
 type OriginalTextResult =
@@ -46,6 +46,11 @@ function statusLabel(status: CleanupProposal['status']): string {
   }
 }
 
+function confidenceLabel(confidence: number | undefined): string {
+  if (confidence === undefined) return ''
+  return `置信度 ${Math.round(confidence * 100)}%`
+}
+
 const beforeStateStyle: CSSProperties = {
   backgroundColor: '#fff7ed',
   border: '1px solid #fed7aa',
@@ -69,7 +74,7 @@ export function CleanupReview({
   return (
     <section aria-labelledby="cleanup-review-title">
       <header>
-        <p>FIXTURE / MOCK</p>
+        <p>AUTO / REVIEWABLE</p>
         <h2 id="cleanup-review-title">清理建议审阅</h2>
         <p>建议只会在你确认后生效，原始转写会保留。</p>
       </header>
@@ -80,7 +85,7 @@ export function CleanupReview({
         <div>
           {proposals.map((proposal) => {
             const original = originalTextForProposal(proposal, words)
-            const suggestedText = suggestedTextByProposal[proposal.id] ?? '暂无建议文本。'
+            const suggestedText = suggestedTextByProposal[proposal.id] ?? (proposal.sourceRange ? '删除该源时间范围' : '暂无建议文本。')
             const isPending = proposal.status === 'pending'
             const titleId = `cleanup-proposal-${proposal.id}-title`
 
@@ -98,6 +103,7 @@ export function CleanupReview({
                   </span>
                 </div>
                 <h3 id={titleId}>{proposal.reason}</h3>
+                {(proposal.confidence !== undefined || proposal.sourceRange) && <p>{[confidenceLabel(proposal.confidence), proposal.sourceRange ? `${proposal.sourceRange.startUs.toString()}–${proposal.sourceRange.endUs.toString()} 微秒` : ''].filter(Boolean).join(' · ')}</p>}
 
                 <div>
                   <div aria-label={`修改前：${original.text}`} style={beforeStateStyle}>
