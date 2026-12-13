@@ -82,7 +82,6 @@ function App({ transport }: AppProps) {
   const [playbackError, setPlaybackError] = useState('')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
-  const [recoveryStatus, setRecoveryStatus] = useState<ProjectRecovery | null>(null)
   const [notice, setNotice] = useState<Notice>({ tone: 'info', text: transport === undefined ? '本地 fixture 已加载，Wails transport 尚未连接。' : '正在从 transport 加载项目 projection…' })
   const [history, setHistory] = useState<string[]>([])
   const [future, setFuture] = useState<string[]>([])
