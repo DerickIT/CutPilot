@@ -3,7 +3,9 @@
 - 当前产品：P0 可用粗剪原型
 - 当前平台：Windows 桌面
 - P0 唯一验收入口：[`contracts/p0-rough-cut.md`](contracts/p0-rough-cut.md)
-- 当前实现状态：基础层已完成，真实桌面闭环未完成
+- 当前实现状态：基础层和部分编辑能力已完成，真实桌面闭环及前端收口未完成
+- 当前产品策略：先收缩为一条可完成的本地口播粗剪路径，再扩展场景化适配
+- P1 场景化设计：[`场景化适配设计-P1.md`](场景化适配设计-P1.md)
 
 ## M0：已验证基础
 
@@ -36,14 +38,14 @@ P0 必须满足：
 
 ### M1 当前剩余工作
 
-- 前端视频和 transcript 输入；
-- 导入后的干净项目生命周期；
-- 前端文字编辑和 ripple 删除；
-- FFmpeg 对 retained segments 的真实 trim/concat；
-- preview/export executor；
-- job 进度、取消、失败、重试和 artifact current；
-- Wails 退出/重开；
-- Windows clean-install 验收。
+- 收缩正式 UI，只保留欢迎页、导入、编辑工作区和导出任务状态；
+- 拆分前端容器和状态边界，移除未闭环能力的正式入口；
+- 完成前端视频和 timed transcript 输入及导入后的干净项目生命周期；
+- 完成前端文字编辑和 ripple 删除的真实 transport 闭环；
+- 验证 FFmpeg 对 retained segments 的真实 trim/concat；
+- 完成 preview/export executor、job 进度、取消、失败、重试和 artifact current；
+- 完成 Wails 退出/重开和中断任务的可理解状态；
+- 完成 Windows clean-install 黄金路径验收。
 
 ## M1 后续：教育编辑能力
 
@@ -55,6 +57,8 @@ P0 必须满足：
 - 知识点和引用审核；
 - transcript-anchored scene plan；
 - 离线 fallback。
+
+这一阶段的场景化方向由 [`场景化适配设计-P1.md`](场景化适配设计-P1.md) 约束：skill 和模板先生成带来源的 ScenePlan，用户审核后才写入 overlay。
 
 ## M2：可审核的自动剪辑助手（P1）
 

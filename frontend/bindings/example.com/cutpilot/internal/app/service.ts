@@ -124,6 +124,15 @@ export function PreparePlayback(request: $models.ExportProjectRequest): $Cancell
     return $Call.ByID(87015990, request);
 }
 
+/**
+ * ProjectRecovery reports the persisted project identity and source media
+ * availability after startup. A missing source is represented by
+ * status="missing_media" and source_available=false.
+ */
+export function ProjectRecovery(): $CancellablePromise<$models.recoveryStatusResponse> {
+    return $Call.ByID(2139008566);
+}
+
 export function ProjectSummary(): $CancellablePromise<$models.projectSummaryResponse> {
     return $Call.ByID(1260408995);
 }

@@ -119,6 +119,15 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// ProjectID returns the single project ID recorded by the manifest, or an
+// empty string when the store has not created a project yet.
+func (s *Store) ProjectID() string {
+	if s == nil {
+		return ""
+	}
+	return s.projectID
+}
+
 func (s *Store) configure() error {
 	for _, statement := range []string{
 		"PRAGMA foreign_keys = ON",

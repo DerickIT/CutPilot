@@ -76,7 +76,7 @@
 - 不修改 generated bindings；
 - 不把 React 本地 history 当成持久化 undo；
 - 不在真实 transport 模式继续展示 fixture preview/export 成功；
-- 不增加知识、引用、ASR 或 AI 场景作为 P0 阻塞项。
+- 不增加知识、引用、ASR、skill/template 场景适配或 AI 场景作为 P0 阻塞项。
 
 ## 4. 主 Agent 集成流程
 

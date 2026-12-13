@@ -61,9 +61,13 @@ func NewPersistentService(projectDir string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	project, err := persistent.Load(context.Background(), "fixture-project")
-	if errors.Is(err, store.ErrProjectNotFound) {
-		project, err = persistent.Create(context.Background(), "fixture-project", domain.NewState())
+	var project store.Project
+	projectID := persistent.ProjectID()
+	if projectID == "" {
+		projectID = "fixture-project"
+		project, err = persistent.Create(context.Background(), projectID, domain.NewState())
+	} else {
+		project, err = persistent.Load(context.Background(), projectID)
 	}
 	if err != nil {
 		_ = persistent.Close()
@@ -299,6 +303,68 @@ type importProjectEnvelope struct {
 	Data     *importProjectData `json:"data,omitempty"`
 	Warnings []string           `json:"warnings,omitempty"`
 	Error    *wireError         `json:"error,omitempty"`
+}
+
+// recoveryStatusData describes the current project and its persisted source
+// media. Source availability is read-only and never changes canonical state.
+type recoveryStatusData struct {
+	ProjectID       string `json:"project_id"`
+	Revision        string `json:"revision"`
+	AssetID         string `json:"asset_id,omitempty"`
+	SourcePath      string `json:"source_path,omitempty"`
+	SourceAvailable bool   `json:"source_available"`
+	Digest          string `json:"digest,omitempty"`
+	SourceStatus    string `json:"source_status"`
+	Status          string `json:"status"`
+}
+
+type recoveryStatusResponse struct {
+	OK       bool                `json:"ok"`
+	Data     *recoveryStatusData `json:"data,omitempty"`
+	Warnings []string            `json:"warnings,omitempty"`
+	Error    *wireError          `json:"error,omitempty"`
+}
+
+func okRecovery(data recoveryStatusData, warnings ...string) recoveryStatusResponse {
+	return recoveryStatusResponse{OK: true, Data: &data, Warnings: warnings}
+}
+
+// ProjectRecovery reports the persisted project identity and source media
+// availability after startup. A missing source is represented by
+// status="missing_media" and source_available=false.
+func (s *Service) ProjectRecovery() recoveryStatusResponse {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data := recoveryStatusData{
+		ProjectID:    s.project.ProjectID,
+		Revision:     strconv.FormatUint(s.project.Revision, 10),
+		Status:       "missing_media",
+		SourceStatus: "missing",
+	}
+	var asset *domain.Asset
+	for _, candidate := range s.project.State.Assets {
+		if candidate.Role != "main" || (asset != nil && candidate.ID >= asset.ID) {
+			continue
+		}
+		copy := candidate
+		asset = &copy
+	}
+	if asset == nil {
+		return okRecovery(data, "source_missing")
+	}
+	data.AssetID = asset.ID
+	data.SourcePath = asset.SourcePath
+	data.Digest = asset.Digest
+	if asset.SourcePath != "" {
+		if info, err := os.Stat(asset.SourcePath); err == nil && info.Mode().IsRegular() {
+			data.SourceAvailable = true
+			data.Status = "ready"
+			data.SourceStatus = "available"
+			return okRecovery(data)
+		}
+	}
+	return okRecovery(data, "source_missing")
 }
 
 func okProjectSummary(data projectSummaryData) projectSummaryResponse {

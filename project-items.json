@@ -70,21 +70,30 @@
     },
     {
       "id": "P1-01",
-      "title": "增加 SRT/VTT 和 local ASR",
+      "title": "增加 SRT/VTT 和可选 local ASR",
       "priority": "P1",
       "status": "后续版本",
       "owner": "待分配",
-      "acceptance": ["复用严格 timed transcript 校验边界"],
+      "acceptance": ["复用严格 timed transcript 校验边界", "没有模型或 gateway 时手动 timed JSON 流程仍可用"],
       "depends_on": ["P0-07"]
     },
     {
+      "id": "P1-02",
+      "title": "实现 skill/template 驱动的场景化适配",
+      "priority": "P1",
+      "status": "设计已冻结，待 P0 完成",
+      "owner": "待分配",
+      "acceptance": ["skill 和模板为声明式版本化对象", "根据 transcript anchor 生成可审核 ScenePlan", "支持背景、讲解概念和样式 token 适配", "用户接受后以原子 Turn 写入 overlay", "预览/导出使用共享 render plan", "模板、背景和概念来源可追溯", "不执行任意代码或输出 FFmpeg 参数"],
+      "depends_on": ["P0-07", "P1-01"]
+    },
+    {
       "id": "P2-01",
-      "title": "增加知识点、引用和 AI 场景规划",
+      "title": "增加知识点、引用和语义剪辑建议",
       "priority": "P2",
       "status": "后续版本",
       "owner": "待分配",
-      "acceptance": ["所有建议带 transcript anchor 和审核状态"],
-      "depends_on": ["P0-07"]
+      "acceptance": ["所有建议带 transcript anchor、reason、confidence 和审核状态", "建议不能静默修改 canonical state"],
+      "depends_on": ["P1-02"]
     }
   ]
 }

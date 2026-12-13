@@ -266,6 +266,28 @@ export interface rangeRequest {
     "range": wireRange;
 }
 
+/**
+ * recoveryStatusData describes the current project and its persisted source
+ * media. Source availability is read-only and never changes canonical state.
+ */
+export interface recoveryStatusData {
+    "project_id": string;
+    "revision": string;
+    "asset_id"?: string;
+    "source_path"?: string;
+    "source_available": boolean;
+    "digest"?: string;
+    "source_status": string;
+    "status": string;
+}
+
+export interface recoveryStatusResponse {
+    "ok": boolean;
+    "data"?: recoveryStatusData | null;
+    "warnings"?: string[] | null;
+    "error"?: wireError | null;
+}
+
 export interface scenePlanEnvelope {
     "ok": boolean;
     "data"?: scenePlanResponse | null;

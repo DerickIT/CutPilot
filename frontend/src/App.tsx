@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import CleanupReview, { type CleanupDecision } from './CleanupReview'
 import { editorReducer, type EditorAction, type EditorState } from './model'
 import { createEmptyProjection, createFixtureProjection, loadProjectProjection, type CitationItem, type KnowledgeItem, type ProjectProjection, type VisualProposal } from './project'
-import { createTransport, type Transport, type WireTurn } from './transport'
+import { createTransport, type ProjectRecovery, type Transport, type WireTurn } from './transport'
 import './styles.css'
 
 type Step = 'import' | 'transcript' | 'scenes' | 'preview' | 'export'
@@ -51,7 +51,8 @@ function App({ transport }: AppProps) {
   const [exportOutputPath, setExportOutputPath] = useState('')
   const [projectGuideStarted, setProjectGuideStarted] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
-  const canExport = transport === undefined || (loadState === 'ready' && hasMainMedia)
+  const [recoveryStatus, setRecoveryStatus] = useState<ProjectRecovery | null>(null)
+  const canExport = transport === undefined || (loadState === 'ready' && hasMainMedia && recoveryStatus?.status !== 'missing_media')
   const [step, setStep] = useState<Step>('import')
   const [activeTab, setActiveTab] = useState<'transcript' | 'scenes'>('transcript')
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('assistant')
@@ -81,9 +82,10 @@ function App({ transport }: AppProps) {
   const [playbackError, setPlaybackError] = useState('')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
+  const [recoveryStatus, setRecoveryStatus] = useState<ProjectRecovery | null>(null)
   const [notice, setNotice] = useState<Notice>({ tone: 'info', text: transport === undefined ? '本地 fixture 已加载，Wails transport 尚未连接。' : '正在从 transport 加载项目 projection…' })
-	const [history, setHistory] = useState<string[]>([])
-	const [future, setFuture] = useState<string[]>([])
+  const [history, setHistory] = useState<string[]>([])
+  const [future, setFuture] = useState<string[]>([])
 	const [historyBusy, setHistoryBusy] = useState(false)
   const exportTimers = useRef<number[]>([])
   const exportJobId = useRef<string | null>(null)
@@ -108,6 +110,16 @@ function App({ transport }: AppProps) {
   }, [theme])
 
 
+  useEffect(() => {
+    let cancelled = false
+    if (transport === undefined || !activeTransport.projectRecovery) return undefined
+    activeTransport.projectRecovery().then((response) => {
+      if (cancelled || !response.ok || !response.data) return
+      setRecoveryStatus(response.data)
+      if (response.data.status === 'missing_media') setNotice({ tone: 'error', text: '项目已恢复，但原始视频路径不可用。请重新关联媒体后再预览或导出。' })
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [activeTransport, transport])
   useEffect(() => {
     let cancelled = false
     if (transport === undefined) return undefined

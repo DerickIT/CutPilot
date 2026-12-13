@@ -53,9 +53,10 @@ export type Capability =
   | 'get_template_schema'
   | 'get_cleanup_proposals'
   | 'inspect_preview_frame'
-  | 'prepare_playback'
+  | 'project_recovery'
   | 'dispatch_turn'
   | 'export_project'
+  | 'prepare_playback'
   | 'get_job'
   | 'cancel_job'
   | 'retry_job'
@@ -159,6 +160,16 @@ export interface InspectPreviewFrameRequest {
   readonly projectId: string
   readonly revision: bigint
   readonly timeUs: bigint
+}
+export interface ProjectRecovery {
+  readonly projectId: string
+  readonly revision: bigint
+  readonly assetId: string
+  readonly sourcePath: string
+  readonly sourceAvailable: boolean
+  readonly digest: string
+  readonly status: 'ready' | 'missing_media'
+  readonly sourceStatus: 'available' | 'missing'
 }
 export interface InspectPreviewFrameResponse {
   /** Base64-encoded PNG bytes without a data URL prefix. */
@@ -271,6 +282,7 @@ export interface HistoryActionRequest { readonly projectId: string; readonly dir
 export interface HistoryActionResponse { readonly revision: bigint }
 
 export interface Transport {
+  projectRecovery?(): Promise<TransportResponse<ProjectRecovery>>
   projectSummary(request?: ProjectSummaryRequest): Promise<TransportResponse<ProjectSummary>>
   getTranscriptRange(request: TranscriptRangeRequest): Promise<TransportResponse<TranscriptRangeResponse>>
   findWords(request: FindWordsRequest): Promise<TransportResponse<FindWordsResponse>>
@@ -323,6 +335,7 @@ export function createGeneratedWailsInvoker(): TransportInvoker {
         case 'get_template_schema': return WailsService.Service.GetTemplateSchema(request as { template_id: string })
         case 'get_cleanup_proposals': return WailsService.Service.GetCleanupProposals()
         case 'inspect_preview_frame': return WailsService.Service.InspectPreviewFrame(request as { project_id: string; revision: string; time_us: string })
+        case 'project_recovery': return WailsService.Service.ProjectRecovery()
         case 'dispatch_turn': return WailsService.Service.DispatchTurn(request as Parameters<typeof WailsService.Service.DispatchTurn>[0])
         case 'export_project': return WailsService.Service.ExportProject(request as Parameters<typeof WailsService.Service.ExportProject>[0])
         case 'prepare_playback': return WailsService.Service.PreparePlayback(request as Parameters<typeof WailsService.Service.PreparePlayback>[0])
@@ -537,6 +550,23 @@ function decodeProjectSummary(value: unknown): ProjectSummary {
   }
 }
 
+function decodeProjectRecovery(value: unknown): ProjectRecovery {
+  const response = objectRecord(value, 'project recovery')
+  const status = requiredString(response.status, 'project_recovery.status')
+  const sourceStatus = requiredString(response.source_status, 'project_recovery.source_status')
+  if (status !== 'ready' && status !== 'missing_media') throw new TransportProtocolError('project_recovery.status is invalid')
+  if (sourceStatus !== 'available' && sourceStatus !== 'missing') throw new TransportProtocolError('project_recovery.source_status is invalid')
+  return {
+    projectId: requiredString(response.project_id, 'project_recovery.project_id'),
+    revision: decodeUint64(response.revision, 'project_recovery.revision'),
+    assetId: optionalString(response.asset_id, 'project_recovery.asset_id') ?? '',
+    sourcePath: optionalString(response.source_path, 'project_recovery.source_path') ?? '',
+    sourceAvailable: requiredBoolean(response.source_available, 'project_recovery.source_available'),
+    digest: optionalString(response.digest, 'project_recovery.digest') ?? '',
+    status,
+    sourceStatus,
+  }
+}
 function decodeTranscriptRange(value: unknown): TranscriptRangeResponse {
   return { words: decodeWords(objectRecord(value, 'transcript range').words, 'words') }
 }
@@ -704,6 +734,7 @@ function createBoundTransport(invoker: TransportInvoker, dispatchTurn?: Transpor
   }
 
   return {
+    projectRecovery: () => call('project_recovery', {}, decodeProjectRecovery),
     projectSummary: (request = {}) => call('project_summary', request, decodeProjectSummary),
     selectMediaFile: async () => {
       const path = await invoker.invoke('select_media_file', {})
