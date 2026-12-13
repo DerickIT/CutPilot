@@ -87,6 +87,14 @@ export function ImportProjectFiles(request: $models.importProjectFilesRequest): 
 }
 
 /**
+ * ImportProjectVideo probes local media, generates a strict timed transcript
+ * with the configured local faster-whisper runtime, then commits one import Turn.
+ */
+export function ImportProjectVideo(request: $models.importProjectVideoRequest): $CancellablePromise<$models.importProjectEnvelope> {
+    return $Call.ByID(1351966309, request);
+}
+
+/**
  * InspectPreviewFrame validates the requested project revision and timestamp,
  * then renders a bounded PNG frame from the local source media.
  */

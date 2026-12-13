@@ -235,6 +235,11 @@ export interface importProjectRequest {
     "transcript_json": string | null;
 }
 
+export interface importProjectVideoRequest {
+    "project_id": string;
+    "video_path": string;
+}
+
 export interface projectSummaryData {
     "project_id": string;
     "revision": string;
