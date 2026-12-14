@@ -6,15 +6,6 @@ import { fixtureMeta, fixtureProject } from './fixture'
 import { createFixtureTransport, type Transport, type WireOp, type WireTurn } from './transport'
 
 describe('fixture editor workflow', () => {
-  it('routes workflow steps to the matching editor surface', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await user.click(screen.getByRole('button', { name: /03 场景/ }))
-    expect(screen.getByRole('tab', { name: /场景/ })).toHaveAttribute('aria-selected', 'true')
-    await user.click(screen.getByRole('button', { name: /02 转写/ }))
-    expect(screen.getByRole('tab', { name: /转写/ })).toHaveAttribute('aria-selected', 'true')
-  })
-
   it('reports fullscreen fallback when the preview host lacks Fullscreen API', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -28,9 +19,7 @@ describe('fixture editor workflow', () => {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'guide-project', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+                  history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
     } as unknown as Transport
     const user = userEvent.setup()
     render(<App transport={transport} />)
@@ -51,6 +40,7 @@ describe('fixture editor workflow', () => {
     const user = userEvent.setup()
     const transport = createFixtureTransport()
     render(<App transport={transport} />)
+    await screen.findByText('PROJECT / READY')
     expect(screen.getByText('编辑选中词')).toBeVisible()
     expect(screen.getByText('按源时间删除并 ripple')).toBeVisible()
     expect(screen.getByLabelText('源区间开始微秒')).toBeVisible()
@@ -67,8 +57,7 @@ describe('fixture editor workflow', () => {
     await user.click(screen.getByRole('button', { name: '切换到日间模式' }))
     expect(localStorage.getItem('cutpilot.theme')).toBe('light')
     expect(document.querySelector('.app-shell')).toHaveAttribute('data-theme', 'light')
-    expect(document.querySelector('.cleanup-card')).toHaveClass('cleanup-card')
-  })
+      })
 
   it('keeps guide, import, editing and theme changes in one continuous flow', async () => {
     localStorage.clear()
@@ -78,9 +67,7 @@ describe('fixture editor workflow', () => {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'flow-project', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+                  history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
     } as unknown as Transport
     render(<App transport={emptyTransport} />)
     expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
@@ -96,7 +83,9 @@ describe('fixture editor workflow', () => {
   it('changes timeline layout scale through zoom controls', async () => {
     const user = userEvent.setup()
     render(<App />)
-    const body = screen.getByRole('region', { name: '五轨时间线' }).querySelector('.timeline-body') as HTMLElement
+    expect(screen.queryByText('叠加')).not.toBeInTheDocument()
+    expect(screen.queryByText('背景音乐')).not.toBeInTheDocument()
+    const body = screen.getByRole('region', { name: '主视频时间线' }).querySelector('.timeline-body') as HTMLElement
     expect(body.style.width).toBe('100%')
     await user.click(screen.getByRole('button', { name: '放大时间线' }))
     expect(screen.getByText('125%')).toBeVisible()
@@ -114,35 +103,21 @@ describe('fixture editor workflow', () => {
   })
 
 
-  it('shows knowledge and citation review surfaces', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await user.click(screen.getByRole('tab', { name: '知识点' }))
-    expect(screen.getByText('复杂内容可以拆成三个步骤')).toBeVisible()
-    expect(screen.getByText('待确认')).toBeVisible()
-    await user.click(screen.getByRole('tab', { name: '引用' }))
-    expect(screen.getByText('原始转写')).toBeVisible()
-    expect(screen.getByText('需复核')).toBeVisible()
-    await user.click(screen.getByRole('tab', { name: '助手' }))
-    expect(screen.getByText('视觉建议')).toBeVisible()
-  })
-
   it('shows real project status instead of fixture inspector content', async () => {
     const user = userEvent.setup()
     const transport = {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+                  history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
     } as unknown as Transport
     render(<App transport={transport} />)
     expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '开始新项目' }))
-    expect(await screen.findByRole('heading', { name: '视频加文稿，自动生成效果' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '视频加 timed JSON，开始粗剪' })).toBeVisible()
     expect(screen.getByRole('main')).toHaveClass('import-welcome')
-    expect(screen.getByRole('button', { name: '用 AI 网关解析视频' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '选择视频…' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '选择 timed JSON…' })).toBeVisible()
     expect(screen.queryByRole('dialog', { name: /导入你的第一段素材/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '识别模式' })).not.toBeInTheDocument()
   })
@@ -166,9 +141,7 @@ describe('fixture editor workflow', () => {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'media-project', revision: 0n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [{ id: 'w1', source: { startUs: 0n, endUs: 500_000n }, text: '你好' }] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'c1', assetId: 'a1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      inspectPreviewFrame: async () => {
+                  inspectPreviewFrame: async () => {
         previewCalls += 1
         return { ok: true as const, data: { image: 'frame', mimeType: 'image/png' as const, encoding: 'base64' as const, timeUs: 0n, sourceRevision: 0n, width: 1, height: 1 } }
       },
@@ -184,15 +157,14 @@ describe('fixture editor workflow', () => {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      exportProject: async () => { throw new Error('empty project must not export') },
+                  exportProject: async () => { throw new Error('empty project must not export') },
     } as unknown as Transport
     render(<App transport={transport} />)
     expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '开始新项目' }))
-    expect(screen.getByRole('heading', { name: '视频加文稿，自动生成效果' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '用 AI 网关解析视频' })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: '视频加 timed JSON，开始粗剪' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '选择视频…' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '选择 timed JSON…' })).toBeVisible()
     expect(screen.queryByRole('button', { name: /04 预览/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '导出视频 ↗' })).not.toBeInTheDocument()
   })
@@ -204,52 +176,15 @@ describe('fixture editor workflow', () => {
       projectSummary: () => pendingSummary,
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-    } as unknown as Transport
+                } as unknown as Transport
     render(<App transport={transport} />)
     expect(screen.queryByRole('button', { name: '选择转写词 大' })).not.toBeInTheDocument()
     expect(screen.getByText('正在从 transport 加载项目 projection…')).toBeVisible()
-    resolveSummary?.({ ok: true, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
-  })
-
-  it('imports a video and generates timed transcript through local ASR', async () => {
-    const user = userEvent.setup()
-    const fixtureTransport = createFixtureTransport()
-    let hasImported = false
-    const importedVideos: string[] = []
-    const importedDocuments: string[] = []
-    const transport = {
-      ...fixtureTransport,
-      projectSummary: async () => ({ ok: true as const, data: hasImported
-        ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 }
-        : { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: hasImported ? [{ id: 'w1', source: { startUs: 0n, endUs: 500_000n }, text: '你好' }, { id: 'w2', source: { startUs: 600_000n, endUs: 1_000_000n }, text: '世界' }] : [] } }),
-      getTimeline: async () => ({ ok: true as const, data: { clips: hasImported ? [{ id: 'c1', assetId: 'a1', source: { startUs: 0n, endUs: 2_000_000n } }] : [], overlays: [] } }),
-      selectMediaFile: async () => ({ ok: true as const, data: { path: 'D:/素材/口播.mp4' } }),
-      selectDocumentFile: async () => ({ ok: true as const, data: { path: 'D:/素材/口播.txt' } }),
-      importProjectDocument: async (request: NonNullable<Transport['importProjectDocument']> extends (value: infer T) => unknown ? T : never) => {
-        importedVideos.push(request.videoPath)
-        importedDocuments.push(request.documentPath)
-        hasImported = true
-        return { ok: true as const, data: { projectId: 'empty', revision: 1n, assetId: 'asset-1', durationUs: 2_000_000n, wordCount: 2 } }
-      },
-    } as unknown as Transport
-    transport.projectSummary = async () => ({ ok: true as const, data: hasImported
-      ? { projectId: 'empty', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 }
-      : { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
-    render(<App transport={transport} />)
-    await user.click(await screen.findByRole('button', { name: '开始新项目' }))
-    expect(screen.getByRole('heading', { name: '视频加文稿，自动生成效果' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: '选择 JSON…' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '选择视频…' }))
-    await user.click(screen.getByRole('button', { name: '选择文稿…' }))
-    expect(screen.getByRole('button', { name: '开始生成效果' })).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: '开始生成效果' }))
-    expect(await screen.findByText('PROJECT / READY')).toBeVisible()
-    expect(importedVideos).toEqual(['D:/素材/口播.mp4'])
-    expect(importedDocuments).toEqual(['D:/素材/口播.txt'])
-    expect(screen.getByRole('button', { name: '选择转写词 你好' })).toBeVisible()
+    await act(async () => {
+      resolveSummary?.({ ok: true, data: { projectId: 'empty', revision: 0n, durationUs: 0n, assetCount: 0, clipCount: 0, wordCount: 0 } })
+      await Promise.resolve()
+    })
+    expect(await screen.findByRole('heading', { name: '从素材到成片，按步骤完成' })).toBeVisible()
   })
 
   it('shows a visible transport projection load error', async () => {
@@ -264,22 +199,21 @@ describe('fixture editor workflow', () => {
     expect(fixtureProject.words.every((word) => word.start_us >= 0 && word.end_us > word.start_us && word.end_us <= fixtureMeta.duration_us)).toBe(true)
   })
 
-  it('keeps fixture import progress cancellable and cancels its pending completion', async () => {
+  it('keeps fixture demo progress cancellable without presenting it as a real import', async () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(screen.getByRole('button', { name: '浏览文件' }))
-    expect(screen.getByRole('progressbar', { name: '读取本地媒体进度' })).toHaveAttribute('aria-valuenow', '35')
-    await user.click(screen.getByRole('button', { name: '取消读取' }))
-    expect(screen.getByText('已取消读取，可以重新浏览文件。')).toBeVisible()
-    await new Promise((resolve) => window.setTimeout(resolve, 650))
-    expect(screen.queryByRole('progressbar', { name: '读取本地媒体进度' })).not.toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: '演示进度' })).toHaveAttribute('aria-valuenow', '35')
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getByText('已取消，可以重新选择文件。')).toBeVisible()
+    expect(screen.queryByRole('progressbar', { name: '演示进度' })).not.toBeInTheDocument()
   })
 
   it('shows single-video local transcription in the import dialog', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
     expect(screen.getByText('导入你的第一段素材')).toBeVisible()
-    expect(screen.getByText('本地优先，原始媒体不会自动上传。')).toBeVisible()
+    expect(screen.getByText('本地演示模式不连接项目存储。')).toBeVisible()
     expect(screen.queryByRole('button', { name: '选择转写 JSON' })).not.toBeInTheDocument()
   })
 
@@ -287,7 +221,7 @@ describe('fixture editor workflow', () => {
     render(<App />)
     expect(screen.getByRole('dialog', { name: /导入你的第一段素材/ })).toBeVisible()
     expect(screen.getAllByText('FIXTURE / PREVIEW ONLY')[0]).toBeVisible()
-    expect(screen.getByText('本地优先，原始媒体不会自动上传。')).toBeVisible()
+    expect(screen.getByText('本地演示模式不连接项目存储。')).toBeVisible()
   })
 
   it('shows backend import error details and supports retry', async () => {
@@ -297,8 +231,8 @@ describe('fixture editor workflow', () => {
     const transport: Transport = {
       ...fixtureTransport,
       selectMediaFile: async () => ({ ok: true, data: { path: 'D:/素材/课程.mp4' } }),
-      selectDocumentFile: async () => ({ ok: true, data: { path: 'D:/素材/课程.txt' } }),
-      importProjectDocument: async () => {
+      selectTranscriptFile: async () => ({ ok: true, data: { path: 'D:/素材/课程.txt' } }),
+      importProjectFiles: async () => {
         attempts += 1
         return { ok: false, error: { code: 'media_unavailable', message: 'media probe failed (executable_not_found)', path: 'D:/素材/课程.mp4' } }
       },
@@ -306,206 +240,24 @@ describe('fixture editor workflow', () => {
     render(<App transport={transport} />)
     await user.click(screen.getByRole('button', { name: '＋ 导入素材' }))
     await user.click(screen.getByRole('button', { name: '选择视频' }))
-    await user.click(screen.getByRole('button', { name: '选择文稿' }))
-    await user.click(screen.getByRole('button', { name: '开始生成效果 →' }))
+    await user.click(screen.getByRole('button', { name: '选择 timed JSON' }))
+    await user.click(screen.getByRole('button', { name: '导入并编辑' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('media_unavailable · media probe failed (executable_not_found) · D:/素材/课程.mp4')
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(attempts).toBe(2)
   })
 
 
-  it('seeks from transcript selection and can recover cleanup state', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await user.click(screen.getByRole('button', { name: '浏览文件' }))
-    await new Promise((resolve) => window.setTimeout(resolve, 650))
-    await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
-    await user.click(screen.getByRole('button', { name: '选择转写词 欢' }))
-    expect(screen.getByRole('img', { name: /预览画面，当前时间/ })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '确认 2 项' }))
-    expect(screen.getByText('建议已处理')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '恢复' }))
-    expect(screen.getByText('确认 2 项')).toBeVisible()
-  })
-
-  it('resolves one cleanup proposal and restores it through the shared history', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await user.click(screen.getByRole('button', { name: '浏览文件' }))
-    await new Promise((resolve) => window.setTimeout(resolve, 650))
-    await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
-
-    await user.click(screen.getByRole('button', { name: '接受清理建议：cleanup-pause' }))
-    expect(screen.getByText('已接受')).toBeVisible()
-    expect(screen.getByText('清理建议已确认，原始转写仍保留在版本记录中。')).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: '撤销' }))
-    expect(screen.getAllByText('待确认')).toHaveLength(2)
-
-    await user.click(screen.getByRole('button', { name: '接受清理建议：cleanup-pause' }))
-    await user.click(screen.getByRole('button', { name: '恢复清理建议：cleanup-pause' }))
-    expect(screen.getAllByText('待确认')).toHaveLength(2)
-  })
-
-  it('adds a template to the fixture timeline and supports undo/redo', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await user.click(screen.getByRole('button', { name: '浏览文件' }))
-    await new Promise((resolve) => window.setTimeout(resolve, 650))
-    await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
-    await user.click(screen.getByRole('button', { name: '＋ 添加到场景' }))
-    expect(screen.getAllByRole('group', { name: /章节标题片段，可拖动调整时间/ })).toHaveLength(2)
-    await user.click(screen.getByRole('button', { name: '撤销' }))
-    expect(screen.getAllByRole('group', { name: /章节标题片段，可拖动调整时间/ })).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: '重做' }))
-    expect(screen.getAllByRole('group', { name: /章节标题片段，可拖动调整时间/ })).toHaveLength(2)
-  })
-
   it('cancels a fixture export with a user visible status', async () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(screen.getByRole('button', { name: '浏览文件' }))
-    await new Promise((resolve) => window.setTimeout(resolve, 650))
-    await user.click(screen.getByRole('button', { name: '开始编辑 →' }))
+    await user.click(screen.getByRole('button', { name: '稍后设置' }))
     await user.click(screen.getByRole('button', { name: '导出视频 ↗' }))
-    expect(screen.getByRole('button', { name: '取消' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getAllByRole('button', { name: '取消' })[0]).toBeVisible()
+    await user.click(screen.getAllByRole('button', { name: '取消' })[0])
     expect(screen.getByText('已取消导出任务，可以继续编辑。')).toBeVisible()
   })
-  it('applies transport cleanup proposals as one reviewed atomic turn', async () => {
-    const user = userEvent.setup()
-    let revision = 4n
-    let applied = false
-    let submitted: WireTurn | null = null
-    const proposals: WireOp[] = [
-      {
-        kind: 'cleanup_proposal',
-        id: 'cleanup-a',
-        start_word_id: 'word-a',
-        end_word_id: 'word-b',
-        reason: '检测到长停顿',
-        confidence: 0.9,
-        source: { start_us: '500000', end_us: '1200000' },
-      },
-      {
-        kind: 'cleanup_proposal',
-        id: 'cleanup-b',
-        start_word_id: 'word-b',
-        end_word_id: 'word-c',
-        reason: '检测到第二处长停顿',
-        confidence: 0.9,
-        source: { start_us: '2000000', end_us: '2600000' },
-      },
-    ]
-    const transport = {
-      projectSummary: async () => ({ ok: true as const, data: { projectId: 'cleanup-project', revision, durationUs: 3_000_000n, assetCount: 1, clipCount: 1, wordCount: 3 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
-        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
-        { id: 'word-b', source: { startUs: 1_200_000n, endUs: 2_000_000n }, text: '乙' },
-        { id: 'word-c', source: { startUs: 2_600_000n, endUs: 3_000_000n }, text: '丙' },
-      ] } }),
-      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 3_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: applied ? [] : proposals } }),
-      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
-      dispatchTurn: async ({ turn }: { turn: WireTurn }) => {
-        submitted = turn
-        applied = true
-        revision += 1n
-        return { ok: true as const, data: { revision } }
-      },
-    } as unknown as Transport
-
-    render(<App transport={transport} />)
-    await screen.findByText('PROJECT / READY')
-    await user.click(screen.getByRole('button', { name: '接受全部' }))
-
-    expect(await screen.findByText('已应用 2 条自动清理建议，可通过撤销恢复。')).toBeVisible()
-    expect(submitted).toMatchObject({
-      project_id: 'cleanup-project',
-      base_revision: '4',
-      actor: 'automation.reviewed',
-    })
-    expect((submitted as WireTurn | null)?.ops).toEqual([
-      { kind: 'clip.ripple_delete_range', source: { start_us: '500000', end_us: '1200000' } },
-      { kind: 'clip.ripple_delete_range', source: { start_us: '2000000', end_us: '2600000' } },
-    ])
-  })
-
-  it('rejects a transport cleanup proposal without dispatching a turn', async () => {
-    const user = userEvent.setup()
-    let dispatchCalls = 0
-    const transport = {
-      projectSummary: async () => ({ ok: true as const, data: { projectId: 'reject-project', revision: 2n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
-        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
-        { id: 'word-b', source: { startUs: 1_700_000n, endUs: 2_000_000n }, text: '乙' },
-      ] } }),
-      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [{ kind: 'cleanup_proposal', id: 'cleanup-reject', start_word_id: 'word-a', end_word_id: 'word-b', reason: '长停顿', source: { start_us: '500000', end_us: '1700000' } }] } }),
-      dispatchTurn: async () => { dispatchCalls += 1; return { ok: true as const, data: { revision: 3n } } },
-    } as unknown as Transport
-
-    render(<App transport={transport} />)
-    await screen.findByText('PROJECT / READY')
-    await user.click(screen.getByRole('button', { name: '拒绝清理建议：cleanup-reject' }))
-
-    expect(dispatchCalls).toBe(0)
-    expect(screen.getByText('已暂时隐藏所选自动清理建议；项目内容未改变。')).toBeVisible()
-    expect(screen.getByText('当前没有清理建议。')).toBeVisible()
-  })
-
-  it('blocks overlapping transport cleanup ranges before dispatch', async () => {
-    const user = userEvent.setup()
-    let dispatchCalls = 0
-    const transport = {
-      projectSummary: async () => ({ ok: true as const, data: { projectId: 'overlap-project', revision: 1n, durationUs: 3_000_000n, assetCount: 1, clipCount: 1, wordCount: 3 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
-        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
-        { id: 'word-b', source: { startUs: 1_200_000n, endUs: 1_600_000n }, text: '乙' },
-        { id: 'word-c', source: { startUs: 2_000_000n, endUs: 2_400_000n }, text: '丙' },
-      ] } }),
-      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 3_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [
-        { kind: 'cleanup_proposal', id: 'cleanup-overlap-a', start_word_id: 'word-a', end_word_id: 'word-b', reason: '第一处停顿', source: { start_us: '500000', end_us: '1800000' } },
-        { kind: 'cleanup_proposal', id: 'cleanup-overlap-b', start_word_id: 'word-b', end_word_id: 'word-c', reason: '第二处停顿', source: { start_us: '1200000', end_us: '2000000' } },
-      ] } }),
-      dispatchTurn: async () => { dispatchCalls += 1; return { ok: true as const, data: { revision: 2n } } },
-    } as unknown as Transport
-
-    render(<App transport={transport} />)
-    await screen.findByText('PROJECT / READY')
-    await user.click(screen.getByRole('button', { name: '接受全部' }))
-
-    expect(dispatchCalls).toBe(0)
-    expect(screen.getByText('所选建议的源时间范围重叠，请逐条应用。')).toBeVisible()
-  })
-
-  it('blocks a transport cleanup proposal without a source range', async () => {
-    const user = userEvent.setup()
-    let dispatchCalls = 0
-    const transport = {
-      projectSummary: async () => ({ ok: true as const, data: { projectId: 'invalid-project', revision: 1n, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 2 } }),
-      getTranscriptRange: async () => ({ ok: true as const, data: { words: [
-        { id: 'word-a', source: { startUs: 0n, endUs: 500_000n }, text: '甲' },
-        { id: 'word-b', source: { startUs: 1_700_000n, endUs: 2_000_000n }, text: '乙' },
-      ] } }),
-      getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [{ kind: 'cleanup_proposal', id: 'cleanup-invalid', start_word_id: 'word-a', end_word_id: 'word-b', reason: '缺少源范围' }] } }),
-      dispatchTurn: async () => { dispatchCalls += 1; return { ok: true as const, data: { revision: 2n } } },
-    } as unknown as Transport
-
-    render(<App transport={transport} />)
-    await screen.findByText('PROJECT / READY')
-    await user.click(screen.getByRole('button', { name: '接受清理建议：cleanup-invalid' }))
-
-    expect(dispatchCalls).toBe(0)
-    expect(screen.getByText('该建议缺少有效源时间范围，无法安全应用。')).toBeVisible()
-  })
-
   it('updates the timeline duration after a real ripple delete', async () => {
     const user = userEvent.setup()
     let revision = 1n
@@ -517,9 +269,7 @@ describe('fixture editor workflow', () => {
         { id: 'clip-a', assetId: 'asset-1', source: { startUs: 0n, endUs: 500_000n } },
         { id: 'clip-b', assetId: 'asset-1', source: { startUs: 1_000_000n, endUs: 2_000_000n } },
       ] : [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
+                  history: async () => ({ ok: true as const, data: { undo: [], redo: [] } }),
       dispatchTurn: async () => {
         deleted = true
         revision += 1n
@@ -569,9 +319,7 @@ describe('fixture editor workflow', () => {
       projectSummary: async () => ({ ok: true as const, data: { projectId: 'history-project', revision, durationUs: 2_000_000n, assetCount: 1, clipCount: 1, wordCount: 1 } }),
       getTranscriptRange: async () => ({ ok: true as const, data: { words: [{ id: 'word-1', source: { startUs: 0n, endUs: 500_000n }, text }] } }),
       getTimeline: async () => ({ ok: true as const, data: { clips: [{ id: 'clip-1', assetId: 'asset-1', source: { startUs: 0n, endUs: 2_000_000n } }], overlays: [] } }),
-      searchTemplates: async () => ({ ok: true as const, data: { templates: [] } }),
-      getCleanupProposals: async () => ({ ok: true as const, data: { ops: [] } }),
-      inspectPreviewFrame: async () => ({ ok: true as const, data: { image: 'frame', mimeType: 'image/png' as const, encoding: 'base64' as const, timeUs: 0n, sourceRevision: revision, width: 1, height: 1 } }),
+                  inspectPreviewFrame: async () => ({ ok: true as const, data: { image: 'frame', mimeType: 'image/png' as const, encoding: 'base64' as const, timeUs: 0n, sourceRevision: revision, width: 1, height: 1 } }),
       history: async () => ({ ok: true as const, data: { undo: undoEntries, redo: redoEntries } }),
       dispatchTurn: async ({ turn }: { turn: WireTurn }) => {
         text = turn.ops[0].text ?? text

@@ -22,7 +22,7 @@ CutPilot 正从“timed JSON 粗剪器”转向“文稿驱动的口播讲解视
 - 第一版讲解视觉使用本地、确定性规则模板；模型不得提供可执行代码或任意渲染参数。
 - 首屏没有已导入视频时必须显示真正空状态，不显示 fixture 预览、人像或模拟资产。
 - 导出的讲解视觉必须由 render plan 实际渲染；预览和导出使用同一份 plan。
-- 技术候选为 Bun + Svelte 5 + Vite + Skeleton UI；完成 Wails/WebView2 独立构建 spike 前不得批量迁移现有前端。
+- 技术栈为 Bun + Svelte 5 + Vite，Skeleton UI 作为成熟控件基础；2026-12-14 用户已授权原地覆盖 `frontend/`。先建立统一工作台框架，再逐项接线验收；原地重写不免除实际构建和 Windows/WebView2 验证。
 - Go 后端按可复用边界逐模块迁移，不整体推倒重写。
 
 ## 架构与安全不变量
@@ -42,5 +42,5 @@ CutPilot 正从“timed JSON 粗剪器”转向“文稿驱动的口播讲解视
 - 每轮只冻结/实现一个跨层协议切片；协议冻结后再分配生产者和消费者，不能在同一未协调批次内同时改变二者。
 - 新增跨层行为须有对应测试；自动化测试不得表述为 Windows/WebView2 集成验收。
 - Go 修改运行 `gofmt`、`go test ./...`、`go vet ./...` 和 `git diff --check`。
-- 新前端阶段使用文档中冻结的 Bun 命令；迁移前不删除现有 npm lockfile 或 React 前端。
+- 新前端使用验证后的 Bun 命令和 lockfile；允许在本轮前端重写范围内替换 React 入口及依赖。删除旧实现前先审查，保护 Go、用户数据及范围外改动；不得把旧 fixture 路径迁入新生产入口。
 - Windows WebView2、真实服务、真实媒体、真实 FFmpeg 与 clean-install 必须由真实桌面验收并留存证据。

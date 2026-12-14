@@ -1,13 +1,29 @@
-# 前端迁移状态
+# Svelte 前端：工作台框架切片
 
-当前 `frontend/` 仍是旧 React 粗剪器，保留用于已有数据/功能迁移评估和当前用户未提交工作的保护。它不是新版产品的界面规范。
+本轮按用户授权在 `frontend/` 原地替换 React 入口，采用 Bun 1.4.4、Svelte 5.53.7、Vite 6.4.4、Skeleton 4.15.2、Tailwind 4.3.5。Skeleton FileUpload 实际参与文件选择，不是仅安装依赖或贴主题。
 
-新版技术 spike 暂定 Bun + Svelte 5 + Vite + Skeleton UI，详见 [`../docs/开发计划.md`](../docs/开发计划.md)。完成 standalone Vite、Wails 和 WebView2 真实验证前，不得覆盖此目录、删除 npm lockfile 或声称迁移完成。
+## 已实现范围
 
-迁移过程中的约束：
+- 真实空状态、统一字体/间距 tokens、响应式内容准备页；
+- 中文/多行文稿页面草稿、字符统计；
+- 本机文件选择 UI、文件名展示、替换与类型拒绝；
+- 对齐按钮始终禁用，无网络上传、假进度或假结果。
 
-- 新版生产入口禁止 fixture fallback、假预览及模拟导入/导出；
-- Wails bindings 必须从 Go 生成；
-- UI 状态不是规范项目状态；
-- 具体 Bun 命令以 spike 验证后的 lockfile 和计划文档为准；
-- 真实 Windows/WebView2 验收不能由浏览器单测替代。
+**尚未接入** Go 项目持久化、文稿文件导入、ffprobe、源视频播放、外部对齐、视觉生成与 MP4 导出。草稿关闭即丢失；文件名显示不代表导入完成。本切片不调用任何旧粗剪 API，Wails bridge 的真实接线另作协议切片。
+
+## 命令（仓库根执行）
+
+```text
+bun install --cwd frontend --frozen-lockfile
+bun run --cwd frontend lint
+bun run --cwd frontend test
+bun run --cwd frontend build
+bun run --cwd frontend dev --host 127.0.0.1 --port 19245 --strictPort
+task build
+```
+
+`build` 先运行 svelte-check，再由 Vite 构建 `dist`；Wails 使用 `base: './'` 和现有 runtime 插件。根构建默认使用 Bun。不要在仓库根执行无 `--cwd frontend` 的依赖安装。
+
+旧 React 源码及其未提交改动暂存于 `legacy-react/`，不参与新版构建或测试；它只供逐模块迁移参考，不能作为新版通过的证据。生成 bindings 保留原路径，不手工改写。
+
+浏览器测试与 Windows WebView2 验收必须分开报告。结果见 [`../docs/verification/mvp-2026-12-14/前端框架.md`](../docs/verification/mvp-2026-12-14/前端框架.md)。

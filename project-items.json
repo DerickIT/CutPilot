@@ -16,18 +16,18 @@
     },
     {
       "id": "MVP-A2",
-      "title": "Bun、Svelte、Skeleton UI 与 Wails 技术 spike",
+      "title": "Bun、Svelte、Skeleton UI 与 Wails 原地工作台框架",
       "priority": "P0",
-      "status": "未开始",
-      "owner": "待分配",
-      "acceptance": ["使用锁定版本构建静态资源", "Wails Windows 窗口真实显示并交互", "验证 Skeleton standalone Vite 兼容", "不覆盖现有前端工作树"],
+      "status": "准备页框架自动化/浏览器/Windows build 通过，WebView2 与 bridge 未验收",
+      "owner": "前端 Agent，主 Agent 集成",
+      "acceptance": ["使用锁定版本构建静态资源", "Wails Windows 窗口真实显示并交互", "验证 Skeleton standalone Vite 兼容", "按用户授权替换旧前端，保护后端与用户数据"],
       "depends_on": ["MVP-A1"]
     },
     {
       "id": "MVP-A3",
-      "title": "准备内容与空项目视觉方向小样",
+      "title": "准备内容与空项目工作台视觉切片",
       "priority": "P0",
-      "status": "未开始",
+      "status": "准备页用户人工验收通过，完整工作区待实现",
       "owner": "主 Agent 与用户审阅",
       "acceptance": ["统一字体及视觉层级", "真实空状态无模拟资产", "用户确认文稿与视频布局"],
       "depends_on": ["MVP-A2"]

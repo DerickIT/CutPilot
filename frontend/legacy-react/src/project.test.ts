@@ -24,21 +24,27 @@ const transport: Transport = {
 }
 
 describe('project projection', () => {
-  it('creates a fixture projection with UI review data', () => {
+  it('creates a fixture projection with editor data only', () => {
     const projection = createFixtureProjection()
     expect(projection.editorState.words).toHaveLength(projection.words.length)
-    expect(projection.knowledge).toHaveLength(2)
-    expect(projection.citations[1].status).toBe('needs-review')
-    expect(projection.visualProposals[0].transcriptRange).toBe('00:02 — 00:05')
+    expect(projection.items).toHaveLength(1)
+    expect(projection.sourceRanges.get(projection.words[0].id)).toEqual({ startUs: projection.words[0].startUs, endUs: projection.words[0].endUs })
   })
 
-  it('loads and maps transport data without exposing wire field names to the UI', async () => {
-    const projection = await loadProjectProjection(transport)
+  it('loads P0 projection without querying P1 capabilities', async () => {
+    let templateCalls = 0
+    let cleanupCalls = 0
+    const p0Transport: Transport = {
+      ...transport,
+      searchTemplates: async () => { templateCalls += 1; return response({ templates: [] }) },
+      getCleanupProposals: async () => { cleanupCalls += 1; return response({ ops: [] }) },
+    }
+    const projection = await loadProjectProjection(p0Transport)
     expect(projection.projectId).toBe('p1')
     expect(projection.revision).toBe(7n)
-    expect(projection.templates[0]).toMatchObject({ id: 'custom/template@1', title: '自定义模板' })
-    expect(projection.proposals[0]).toMatchObject({ id: 'cleanup-1', startWordId: 'w1', endWordId: 'w2' })
-    expect(projection.editorState.items[0]).toMatchObject({ lane: 'main', label: 'lesson.mp4', startUs: 0n, endUs: 10_000_000n })
+    expect(projection.items[0]).toMatchObject({ lane: 'main', label: 'lesson.mp4', startUs: 0n, endUs: 10_000_000n })
+    expect(templateCalls).toBe(0)
+    expect(cleanupCalls).toBe(0)
   })
   it('loads all source words and maps retained words into the ripple timeline', async () => {
     let requestedSourceEnd = 0n
