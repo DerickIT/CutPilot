@@ -19,6 +19,9 @@ function fakeApi(picker: ProjectApi['selectSourceVideo'] = async () => ({ cancel
       return { project }
     },
     async selectSourceVideo() { return picker() },
+    async startSourceVideoProbe({ source }) { return { operation: { operation_id: 'probe-1', status: 'completed', source_kind: source.kind, media: { schema_version: 1, source: { display_name: source.kind === 'candidate' ? source.candidate_token.replace('token-', '') : project?.source_video?.display_name ?? '已有.mp4', file_size_bytes: '32', modified_time_unix_ns: '123' }, duration_us: '1000', format_name: 'mp4', video_streams: [{ index: 0, codec_name: 'h264', width: 1280, height: 720 }], audio_streams: [{ index: 1, codec_name: 'aac' }] } } } },
+    async getSourceVideoProbe(operation_id) { return { operation: { operation_id, status: 'completed', source_kind: 'candidate' } } },
+    async cancelSourceVideoProbe(operation_id) { return { operation: { operation_id, status: 'cancelled', source_kind: 'candidate' } } },
   }
 }
 function testSource(name: string) {
@@ -126,12 +129,12 @@ describe('内容准备框架', () => {
     const text = screen.getByRole('textbox', { name: /讲解文稿/ })
     await fireEvent.input(text, { target: { value: '切换时保留稿件' } })
     await fireEvent.click(screen.getByRole('button', { name: '浏览文件' }))
-    await waitFor(() => expect(screen.getByText('已有.mp4')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('待检查候选：已有.mp4；检查完成前不会替换已保存引用。')).toBeVisible())
     await fireEvent.click(screen.getByRole('button', { name: '切换到日间模式' }))
     expect(document.documentElement.dataset.mode).toBe('light')
     expect(localStorage.getItem('cutpilot.theme')).toBe('light')
     expect(text).toHaveValue('切换时保留稿件')
-    expect(screen.getByText('已有.mp4')).toBeVisible()
+    expect(screen.getByText('待检查候选：已有.mp4；检查完成前不会替换已保存引用。')).toBeVisible()
     expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
     await fireEvent.click(screen.getByRole('button', { name: '切换到夜间模式' }))
     expect(document.documentElement.dataset.mode).toBe('dark')
@@ -163,11 +166,14 @@ describe('内容准备框架', () => {
     await waitUntilReady()
     await fireEvent.input(screen.getByRole('textbox', { name: /讲解文稿/ }), { target: { value: '文稿内容' } })
     await fireEvent.click(screen.getByRole('button', { name: '浏览文件' }))
+    await waitFor(() => expect(screen.getByText('待检查候选：本地讲解.mp4；检查完成前不会替换已保存引用。')).toBeVisible())
+    expect(screen.getByText('选择本地口播视频')).toBeVisible()
+    await fireEvent.click(screen.getByRole('button', { name: '检查媒体' }))
+    await waitFor(() => expect(screen.getByText('媒体检查完成；结果仅暂存于本次运行。')).toBeVisible())
     await waitFor(() => expect(screen.getByText('本地讲解.mp4')).toBeVisible())
-    expect(screen.getByText('已保存文件引用 · 尚未检查媒体信息')).toBeVisible()
     expect(screen.getByText('视频尚未检查')).toBeVisible()
     expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('已保存')
+    expect(document.getElementById('project-save-status')).toHaveTextContent('已保存')
   })
 
   it('取消原生文件选择不清空此前的引用或文稿', async () => {
@@ -179,13 +185,13 @@ describe('内容准备框架', () => {
     const text = screen.getByRole('textbox', { name: /讲解文稿/ })
     await fireEvent.input(text, { target: { value: '保留草稿' } })
     await fireEvent.click(screen.getByRole('button', { name: '浏览文件' }))
-    await waitFor(() => expect(screen.getByText('已有.mp4')).toBeVisible())
-    const picker = screen.getByRole('button', { name: '更换视频' })
+    await waitFor(() => expect(screen.getByText('待检查候选：已有.mp4；检查完成前不会替换已保存引用。')).toBeVisible())
+    const picker = screen.getByRole('button', { name: '浏览文件' })
     await fireEvent.click(picker)
     await waitFor(() => expect(select).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(picker).toBeEnabled())
-    expect(screen.getByRole('status')).toHaveTextContent('已保存')
-    expect(screen.getByText('已有.mp4')).toBeVisible()
+    await waitFor(() => expect(document.getElementById('project-save-status')).toHaveTextContent('已保存'))
+    expect(screen.getByText('待检查候选：已有.mp4；检查完成前不会替换已保存引用。')).toBeVisible()
     expect(text).toHaveValue('保留草稿')
   })
 

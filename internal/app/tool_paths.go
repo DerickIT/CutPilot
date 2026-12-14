@@ -1,11 +1,10 @@
-//go:build windows
-
 package app
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -18,9 +17,13 @@ func resolveToolPath(envKey, name string) string {
 	}
 	if executable, err := os.Executable(); err == nil {
 		directory := filepath.Dir(executable)
+		packagedName := name
+		if runtime.GOOS == "windows" && filepath.Ext(packagedName) == "" {
+			packagedName += ".exe"
+		}
 		candidates := []string{
-			filepath.Join(directory, name),
-			filepath.Join(directory, "tools", name),
+			filepath.Join(directory, packagedName),
+			filepath.Join(directory, "tools", packagedName),
 		}
 		for _, candidate := range candidates {
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {

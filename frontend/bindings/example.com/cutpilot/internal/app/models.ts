@@ -76,6 +76,54 @@ export interface B1SourceVideoUpdate {
     "candidate"?: B1SourceVideoCandidate | null;
 }
 
+export interface C1AudioStream {
+    "index": number;
+    "codec_name": string;
+}
+
+export interface C1ProbeMetadata {
+    "schema_version": number;
+    "source": {"display_name": string, "file_size_bytes": string, "modified_time_unix_ns": string};
+    "duration_us": string;
+    "format_name": string;
+    "video_streams": C1ProbeStream[] | null;
+    "audio_streams": C1AudioStream[] | null;
+}
+
+export interface C1ProbeOperation {
+    "operation_id": string;
+    "status": string;
+    "source_kind": string;
+    "media"?: C1ProbeMetadata | null;
+    "error"?: Error | null;
+}
+
+export interface C1ProbeOperationResponse {
+    "ok": boolean;
+    "data"?: C1ProbeOperation | null;
+    "warnings"?: string[] | null;
+    "error"?: Error | null;
+}
+
+export interface C1ProbeSource {
+    "kind": string;
+    "candidate_token"?: string;
+    "project_id"?: string;
+    "expected_revision"?: string;
+}
+
+export interface C1ProbeStream {
+    "index": number;
+    "codec_name": string;
+    "width"?: number;
+    "height"?: number;
+    "rotation"?: number | null;
+}
+
+export interface C1StartSourceVideoProbeRequest {
+    "source": C1ProbeSource;
+}
+
 /**
  * Error is a transport-safe failure description.
  */

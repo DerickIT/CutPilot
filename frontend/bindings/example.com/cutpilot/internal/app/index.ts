@@ -17,5 +17,12 @@ export type {
     B1SelectSourceVideoResponse,
     B1SourceVideoCandidate,
     B1SourceVideoUpdate,
+    C1AudioStream,
+    C1ProbeMetadata,
+    C1ProbeOperation,
+    C1ProbeOperationResponse,
+    C1ProbeSource,
+    C1ProbeStream,
+    C1StartSourceVideoProbeRequest,
     Error
 } from "./models.js";

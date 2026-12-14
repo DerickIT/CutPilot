@@ -9,8 +9,16 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function CancelSourceVideoProbe(operationID: string): $CancellablePromise<$models.C1ProbeOperationResponse> {
+    return $Call.ByID(3681900965, operationID);
+}
+
 export function CreateCurrentProject(request: $models.B1CreateCurrentProjectRequest): $CancellablePromise<$models.B1CreateCurrentProjectResponse> {
     return $Call.ByID(4204102927, request);
+}
+
+export function GetSourceVideoProbe(operationID: string): $CancellablePromise<$models.C1ProbeOperationResponse> {
+    return $Call.ByID(3326413985, operationID);
 }
 
 export function LoadCurrentProject(): $CancellablePromise<$models.B1LoadCurrentProjectResponse> {
@@ -23,4 +31,8 @@ export function SaveCurrentProject(request: $models.B1SaveCurrentProjectRequest)
 
 export function SelectSourceVideo(): $CancellablePromise<$models.B1SelectSourceVideoEnvelope> {
     return $Call.ByID(3940754175);
+}
+
+export function StartSourceVideoProbe(request: $models.C1StartSourceVideoProbeRequest): $CancellablePromise<$models.C1ProbeOperationResponse> {
+    return $Call.ByID(1463444193, request);
 }

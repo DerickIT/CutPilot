@@ -141,8 +141,25 @@ func NewProbeService(cfg ProbeConfig) (*ProbeService, error) {
 	}, nil
 }
 
-// Probe invokes ffprobe with an argument slice and validates its machine output.
+// Probe invokes ffprobe with the legacy detailed argument vector and validates its machine output.
 func (s *ProbeService) Probe(ctx context.Context, req ProbeRequest) (ProbeResult, error) {
+	return s.probe(ctx, req, true)
+}
+
+// ProbeBasic invokes ffprobe with the bounded C1 argument vector. It returns only
+// stream and format metadata; packet data is neither requested nor projected.
+func (s *ProbeService) ProbeBasic(ctx context.Context, req ProbeRequest) (ProbeResult, error) {
+	result, err := s.probe(ctx, req, false)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if err := validateBasicProbeResult(result); err != nil {
+		return ProbeResult{}, &ProbeError{Code: ErrorInvalidOutput, Err: fmt.Errorf("%w: %v", ErrInvalidOutput, err), Stderr: result.Stderr, Truncated: result.StderrTruncated}
+	}
+	return result, nil
+}
+
+func (s *ProbeService) probe(ctx context.Context, req ProbeRequest, includePackets bool) (ProbeResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -176,7 +193,11 @@ func (s *ProbeService) Probe(ctx context.Context, req ProbeRequest) (ProbeResult
 		}
 	}
 
-	args := []string{"-v", "error", "-show_streams", "-show_format", "-show_packets", "-of", "json", "-i", mediaPath}
+	args := []string{"-v", "error", "-show_streams", "-show_format"}
+	if includePackets {
+		args = append(args, "-show_packets")
+	}
+	args = append(args, "-of", "json", "-i", mediaPath)
 	result, err := s.runner.Run(ctx, executable, args)
 	stderr, truncated := sanitizeStderr(result.Stderr, mediaPath, executable, s.maxStderrBytes)
 	truncated = truncated || result.StderrTruncated
@@ -193,13 +214,43 @@ func (s *ProbeService) Probe(ctx context.Context, req ProbeRequest) (ProbeResult
 	if result.StdoutTruncated || len(result.Stdout) == 0 || len(result.Stdout) > s.maxStdoutBytes {
 		return ProbeResult{}, &ProbeError{Code: ErrorInvalidOutput, Err: fmt.Errorf("%w: stdout is empty or exceeds limit", ErrInvalidOutput), Stderr: stderr, Truncated: truncated}
 	}
-	parsed, err := decodeProbe(result.Stdout)
+	var parsed ProbeResult
+	if includePackets {
+		parsed, err = decodeProbe(result.Stdout)
+	} else {
+		parsed, err = decodeBasicProbe(result.Stdout)
+	}
 	if err != nil {
 		return ProbeResult{}, &ProbeError{Code: ErrorInvalidOutput, Err: fmt.Errorf("%w: %v", ErrInvalidOutput, err), Stderr: stderr, Truncated: truncated}
 	}
 	parsed.Stderr = stderr
 	parsed.StderrTruncated = truncated
 	return parsed, nil
+}
+
+func validateBasicProbeResult(result ProbeResult) error {
+	if result.DurationUS <= 0 || result.Format.FormatName == "" {
+		return errors.New("duration and format are required")
+	}
+	hasVideo, hasAudio := false, false
+	for _, stream := range result.Streams {
+		switch stream.CodecType {
+		case "video":
+			hasVideo = true
+			if stream.CodecName == "" || stream.Width <= 0 || stream.Height <= 0 {
+				return errors.New("video stream has invalid codec or dimensions")
+			}
+		case "audio":
+			hasAudio = true
+			if stream.CodecName == "" {
+				return errors.New("audio stream has no codec")
+			}
+		}
+	}
+	if !hasVideo || !hasAudio {
+		return errors.New("both video and audio streams are required")
+	}
+	return nil
 }
 
 func classifyProcessError(err error, stderr string) (ErrorCode, error) {
@@ -382,6 +433,72 @@ type rawPacket struct {
 	PTSTime      json.RawMessage `json:"pts_time"`
 	DTSTime      json.RawMessage `json:"dts_time"`
 	DurationTime json.RawMessage `json:"duration_time"`
+}
+
+func decodeBasicProbe(data []byte) (ProbeResult, error) {
+	var raw rawProbe
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&raw); err != nil {
+		return ProbeResult{}, err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return ProbeResult{}, errors.New("trailing JSON data")
+		}
+		return ProbeResult{}, fmt.Errorf("trailing data: %w", err)
+	}
+	if len(raw.Streams) == 0 || raw.Format.FormatName == "" {
+		return ProbeResult{}, errors.New("streams and format are required")
+	}
+	format := FormatMetadata{FormatName: raw.Format.FormatName}
+	var err error
+	if format.Duration, format.HasDuration, err = parseTimestampField(raw.Format.Duration, "format.duration"); err != nil {
+		return ProbeResult{}, err
+	}
+	if !format.HasDuration || format.Duration.Microseconds <= 0 {
+		return ProbeResult{}, errors.New("format.duration must be positive")
+	}
+	if format.StartTime, format.HasStartTime, err = parseTimestampField(raw.Format.StartTime, "format.start_time"); err != nil {
+		return ProbeResult{}, err
+	}
+	result := ProbeResult{DurationUS: format.Duration.Microseconds, Format: format, Streams: make([]StreamMetadata, 0, len(raw.Streams))}
+	for i, stream := range raw.Streams {
+		if stream.CodecType != "video" && stream.CodecType != "audio" {
+			continue
+		}
+		if stream.CodecName == "" {
+			return ProbeResult{}, fmt.Errorf("stream %d codec is required", i)
+		}
+		meta := StreamMetadata{Index: stream.Index, CodecType: stream.CodecType, CodecName: stream.CodecName, Width: stream.Width, Height: stream.Height}
+		if stream.CodecType == "video" && (stream.Width <= 0 || stream.Height <= 0) {
+			return ProbeResult{}, fmt.Errorf("video stream %d dimensions are invalid", i)
+		}
+		if stream.TimeBase != "" {
+			meta.TimeBase, err = parseRational(stream.TimeBase)
+			if err != nil {
+				return ProbeResult{}, fmt.Errorf("stream %d time_base: %w", i, err)
+			}
+			meta.HasTimeBase = true
+		}
+		if stream.Duration != nil {
+			if meta.Duration, meta.HasDuration, err = parseTimestampField(stream.Duration, fmt.Sprintf("stream %d duration", i)); err != nil {
+				return ProbeResult{}, err
+			}
+		}
+		if stream.StartTime != nil {
+			if meta.StartTime, meta.HasStartTime, err = parseTimestampField(stream.StartTime, fmt.Sprintf("stream %d start_time", i)); err != nil {
+				return ProbeResult{}, err
+			}
+		}
+		if rotation, ok, parseErr := streamRotation(stream); parseErr != nil {
+			return ProbeResult{}, fmt.Errorf("stream %d rotation: %w", i, parseErr)
+		} else if ok {
+			meta.Rotation, meta.HasRotation = rotation, true
+		}
+		result.Streams = append(result.Streams, meta)
+	}
+	return result, nil
 }
 
 func decodeProbe(data []byte) (ProbeResult, error) {

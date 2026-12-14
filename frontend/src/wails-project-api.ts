@@ -10,6 +10,10 @@ import type {
   SaveProjectInput,
   SelectSourceVideoResponse,
   SourceVideoCandidate,
+  StartSourceVideoProbeInput,
+  ProbeOperationResponse,
+  ProbeOperation,
+  ProbeMetadata,
 } from './project-api'
 import { ProjectApiError as ApiError } from './project-api'
 import type {
@@ -45,6 +49,38 @@ function mapProject(value: B1Project): Project {
   }
 }
 
+export function mapC1ProbeOperationResponse(response: import('../bindings/example.com/cutpilot/internal/app/models').C1ProbeOperationResponse): ProbeOperationResponse {
+  const data = unwrap<import('../bindings/example.com/cutpilot/internal/app/models').C1ProbeOperation>(response)
+  const value = data
+  const invalid = () => { throw new ApiError('invalid_probe_response', '媒体检查响应无效，请重试。') }
+  if (!/^[a-f0-9]{32}$/.test(value.operation_id) ||
+      !['running', 'completed', 'failed', 'cancelled'].includes(value.status) ||
+      !['candidate', 'current'].includes(value.source_kind)) return invalid()
+  let media: ProbeMetadata | undefined
+  if (value.status === 'completed') {
+    const data = value.media
+    const decimal = (text: string) => /^(0|[1-9]\d*)$/.test(text) && BigInt(text) <= 9223372036854775807n
+    if (!data || data.schema_version !== 1 || !data.source?.display_name || !data.format_name ||
+        !decimal(data.duration_us) || BigInt(data.duration_us) <= 0n ||
+        !decimal(data.source.file_size_bytes) || !decimal(data.source.modified_time_unix_ns) ||
+        !data.video_streams?.length || !data.audio_streams?.length) return invalid()
+    const index = (number: number) => Number.isSafeInteger(number) && number >= 0
+    const video = data.video_streams.map((stream) => {
+      if (!index(stream.index) || !stream.codec_name || !Number.isSafeInteger(stream.width) ||
+          !Number.isSafeInteger(stream.height) || stream.width! <= 0 || stream.height! <= 0 ||
+          (stream.rotation != null && !Number.isSafeInteger(stream.rotation))) return invalid()
+      return { index: stream.index, codec_name: stream.codec_name, width: stream.width!, height: stream.height!, rotation: stream.rotation }
+    })
+    if (data.audio_streams.some((stream) => !index(stream.index) || !stream.codec_name)) return invalid()
+    media = { schema_version: 1, source: { ...data.source }, duration_us: data.duration_us,
+      format_name: data.format_name, video_streams: video, audio_streams: data.audio_streams.map((stream) => ({ ...stream })) }
+  } else if (value.media) return invalid()
+  if ((value.status === 'failed' || value.status === 'cancelled') && !value.error?.code) return invalid()
+  return { operation: { operation_id: value.operation_id, status: value.status as ProbeOperation['status'],
+    source_kind: value.source_kind as ProbeOperation['source_kind'], ...(media ? { media } : {}),
+    ...(value.error ? { error: { code: value.error.code, message: value.error.message } } : {}) } }
+}
+
 export const projectApi: ProjectApi = {
   async loadCurrentProject(): Promise<LoadCurrentProjectResponse> {
     const response = await B1.LoadCurrentProject() as B1LoadCurrentProjectResponse
@@ -72,5 +108,14 @@ export const projectApi: ProjectApi = {
     const data = unwrap<B1SelectSourceVideoResponse>(response)
     if (data.cancelled || !data.source_video) return { cancelled: true }
     return { cancelled: false, source_video: data.source_video as SourceVideoCandidate }
+  },
+  async startSourceVideoProbe(input: StartSourceVideoProbeInput): Promise<ProbeOperationResponse> {
+    return mapC1ProbeOperationResponse(await B1.StartSourceVideoProbe(input))
+  },
+  async getSourceVideoProbe(operationId: string): Promise<ProbeOperationResponse> {
+    return mapC1ProbeOperationResponse(await B1.GetSourceVideoProbe(operationId))
+  },
+  async cancelSourceVideoProbe(operationId: string): Promise<ProbeOperationResponse> {
+    return mapC1ProbeOperationResponse(await B1.CancelSourceVideoProbe(operationId))
   },
 }

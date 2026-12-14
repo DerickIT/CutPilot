@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"example.com/cutpilot/internal/domain"
+	"example.com/cutpilot/internal/media"
 	"example.com/cutpilot/internal/store"
 )
 
@@ -92,6 +93,8 @@ type B1Service struct {
 	picker     B1SourceVideoPicker
 	candidates map[string]domain.B1SourceVideo
 	closed     bool
+	probe      *C1ProbeService
+	mediaProbe *media.ProbeService
 }
 
 // NewB1Service opens only the isolated Workbench store. An empty configDir
@@ -122,7 +125,14 @@ func newB1Service(configDir string, picker B1SourceVideoPicker) (*B1Service, err
 	if err != nil {
 		return nil, err
 	}
-	return &B1Service{workbench: workbench, picker: picker, candidates: make(map[string]domain.B1SourceVideo)}, nil
+	probe, err := media.NewProbeService(media.ProbeConfig{ExecutablePath: resolveToolPath("CUTPILOT_MEDIA_FFPROBE_PATH", "ffprobe")})
+	if err != nil {
+		_ = workbench.Close()
+		return nil, err
+	}
+	service := &B1Service{workbench: workbench, picker: picker, candidates: make(map[string]domain.B1SourceVideo), mediaProbe: probe}
+	service.probe = newC1ProbeService(service)
+	return service, nil
 }
 
 // ServiceShutdown releases the isolated Workbench database through Wails' lifecycle
@@ -141,6 +151,9 @@ func (s *B1Service) Close() error {
 	}
 	s.closed = true
 	s.candidates = make(map[string]domain.B1SourceVideo)
+	if s.probe != nil {
+		s.probe.closeLocked()
+	}
 	return s.workbench.Close()
 }
 

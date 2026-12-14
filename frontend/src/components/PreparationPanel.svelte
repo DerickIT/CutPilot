@@ -159,9 +159,17 @@
       </div>
       <button class="btn secondary-button" type="button" disabled={selectingVideo || !view.initialized || view.status === 'loading'} onclick={pickVideo}>{selectingVideo ? '正在打开…' : view.selectedSource ? '更换视频' : '浏览文件'}</button>
     </div>
-    {#if view.pendingCandidate}<p class="field-note">待保存候选：{view.pendingCandidate.display_name}；保存成功前不替换原引用。</p>{/if}
+    {#if view.candidateForProbe}<p class="field-note">待检查候选：{view.candidateForProbe.display_name}；检查完成前不会替换已保存引用。</p>{/if}
+    {#if view.pendingCandidate}<p class="field-note">媒体检查完成，正在保存候选：{view.pendingCandidate.display_name}。</p>{/if}
     {#if view.sourceVideoStatus === 'missing'}<p role="alert" class="notice">源视频文件已缺失或身份已变化，请重新选择；文稿已恢复。</p>{/if}
-    <p class="field-note">仅保存原生选择器提供的本机文件引用，不复制、探测、播放或上传视频。</p>
+    <div class="probe-actions">
+      <button class="secondary-button" type="button" disabled={!view.initialized || view.status === 'loading' || selectingVideo || view.probeStatus === 'running' || (!view.candidateForProbe && !view.selectedSource)} onclick={() => controller.startProbe()}>{view.probeStatus === 'failed' || view.probeStatus === 'cancelled' ? '重试媒体检查' : view.probeStatus === 'running' ? '正在检查…' : '检查媒体'}</button>
+      {#if view.probeStatus === 'running'}<button class="secondary-button" type="button" onclick={() => controller.cancelProbe()}>取消检查</button>{/if}
+      {#if view.probeStatus === 'completed'}<span class="field-note" role="status">媒体检查完成；结果仅暂存于本次运行。</span>{/if}
+      {#if view.probeStatus === 'failed'}<p class="notice" role="alert">{view.probeError || '媒体检查失败，请重试。'}</p>{/if}
+      {#if view.probeStatus === 'cancelled'}<p class="field-note" role="status">媒体检查已取消。</p>{/if}
+    </div>
+    <p class="field-note">候选视频先只读检查；检查完成后才提交候选引用。检查摘要不写入项目。</p>
     {#if fileError}<p role="alert" class="notice">{fileError}</p>{/if}
   </div>
 

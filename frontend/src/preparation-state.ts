@@ -1,15 +1,23 @@
-import { ProjectApiError, type Project, type ProjectApi, type SourceVideoCandidate } from './project-api'
+import { ProjectApiError, type ProbeOperation, type Project, type ProjectApi, type ProbeSource, type SourceVideoCandidate } from './project-api'
 import { maxManuscriptBytes } from './manuscript-file'
 
 export type SaveStatus = 'loading' | 'unsaved' | 'saving' | 'saved' | 'failed' | 'conflict'
+export type ProbeStatus = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
 export class PreparationProjectState {
   project: Project | null = null
   sourceVideoStatus: 'none' | 'available' | 'missing' = 'none'
   manuscript = ''
   pendingCandidate: SourceVideoCandidate | null = null
+  candidateForProbe: SourceVideoCandidate | null = null
   status: SaveStatus = 'loading'
   error = ''
+  probeStatus: ProbeStatus = 'idle'
+  probeOperation: ProbeOperation | null = null
+  probeError = ''
   generation = 0
+  private probeSequence = 0
+  private activeProbeSource: ProbeSource | null = null
+  private probeTimer: ReturnType<typeof setTimeout> | undefined
   initialized = false
   private timer: ReturnType<typeof setTimeout> | undefined
   private inFlight: Promise<void> | null = null
@@ -23,10 +31,12 @@ export class PreparationProjectState {
   snapshot() {
     return { status: this.status, error: this.error, initialized: this.initialized,
       manuscript: this.manuscript, selectedSource: this.project?.source_video ?? null,
-      pendingCandidate: this.pendingCandidate, sourceVideoStatus: this.sourceVideoStatus }
+      pendingCandidate: this.pendingCandidate, candidateForProbe: this.candidateForProbe, sourceVideoStatus: this.sourceVideoStatus,
+      probeStatus: this.probeStatus, probeOperation: this.probeOperation, probeError: this.probeError }
   }
   private notify() { if (!this.disposed) this.onChange() }
   private clearTimer() { if (this.timer !== undefined) clearTimeout(this.timer); this.timer = undefined }
+  private clearProbeTimer() { if (this.probeTimer !== undefined) clearTimeout(this.probeTimer); this.probeTimer = undefined }
 
   async load(): Promise<void> {
     if (this.loading || this.inFlight || this.disposed) return
@@ -41,6 +51,13 @@ export class PreparationProjectState {
       this.manuscript = result.status === 'ready' ? result.project.manuscript.text : ''
       this.sourceVideoStatus = result.status === 'ready' ? result.source_video_status : 'none'
       this.pendingCandidate = null
+      this.candidateForProbe = null
+      this.probeSequence++
+      this.clearProbeTimer()
+      this.activeProbeSource = null
+      this.probeStatus = 'idle'
+      this.probeOperation = null
+      this.probeError = ''
       this.initialized = true
       this.blocked = null
       this.status = 'saved'
@@ -59,8 +76,16 @@ export class PreparationProjectState {
   }
   stageCandidate(candidate: SourceVideoCandidate) {
     if (!this.initialized || this.loading || this.disposed) return
-    this.pendingCandidate = candidate
-    this.changed()
+    const activeOperation = this.probeStatus === 'running' ? this.probeOperation?.operation_id : undefined
+    // Invalidate even an in-flight Start call that has not returned its operation ID yet.
+    this.probeSequence++
+    this.clearProbeTimer()
+    if (activeOperation) void this.api.cancelSourceVideoProbe(activeOperation).catch(() => {})
+    this.activeProbeSource = null
+    this.candidateForProbe = candidate
+    this.pendingCandidate = null
+    this.probeStatus = 'idle'; this.probeOperation = null; this.probeError = ''
+    this.notify()
   }
   private changed() {
     this.generation++
@@ -129,8 +154,84 @@ export class PreparationProjectState {
   async reload() {
     if (this.inFlight || this.loading || this.disposed) return
     this.clearTimer()
+    this.cancelProbe()
     this.generation++
     await this.load() // Only a successful load replaces the draft/candidate.
+  }
+  private probeSource(): ProbeSource | null {
+    if (this.candidateForProbe) return { kind: 'candidate', candidate_token: this.candidateForProbe.candidate_token }
+    if (this.project?.source_video) return { kind: 'current', project_id: this.project.project_id, expected_revision: this.project.revision }
+    return null
+  }
+  async startProbe() {
+    if (!this.initialized || this.loading || this.disposed || this.probeStatus === 'running') return
+    const source = this.probeSource()
+    if (!source) { this.probeStatus = 'failed'; this.probeError = '请先选择视频。'; this.notify(); return }
+    this.clearProbeTimer()
+    const sequence = ++this.probeSequence
+    this.activeProbeSource = source
+    this.probeStatus = 'running'; this.probeOperation = null; this.probeError = ''; this.notify()
+    try {
+      const response = await this.api.startSourceVideoProbe({ source })
+      if (sequence !== this.probeSequence || this.disposed) {
+        if (response.operation.status === 'running') void this.api.cancelSourceVideoProbe(response.operation.operation_id).catch(() => {})
+        return
+      }
+      this.probeOperation = response.operation
+      if (response.operation.status === 'running') this.pollProbe(sequence, response.operation.operation_id)
+      else this.acceptProbeOperation(sequence, response.operation)
+    } catch (error) {
+      if (sequence !== this.probeSequence || this.disposed) return
+      this.probeStatus = 'failed'; this.probeError = this.probeMessage(error); this.notify()
+    }
+  }
+  private pollProbe(sequence: number, operationId: string) {
+    this.probeTimer = setTimeout(async () => {
+      this.probeTimer = undefined
+      if (sequence !== this.probeSequence || this.disposed) return
+      try {
+        const response = await this.api.getSourceVideoProbe(operationId)
+        if (sequence !== this.probeSequence || this.disposed) return
+        if (response.operation.operation_id !== operationId) throw new ProjectApiError('invalid_input', '媒体检查操作标识不匹配。')
+        this.probeOperation = response.operation
+        if (response.operation.status === 'running') this.pollProbe(sequence, operationId)
+        else this.acceptProbeOperation(sequence, response.operation)
+      } catch (error) {
+        if (sequence !== this.probeSequence || this.disposed) return
+        this.probeStatus = 'failed'; this.probeError = this.probeMessage(error)
+      }
+      this.notify()
+    }, 100)
+  }
+  private acceptProbeOperation(sequence: number, operation: ProbeOperation) {
+    if (sequence !== this.probeSequence || this.disposed) return
+    this.probeOperation = operation
+    this.probeStatus = operation.status
+    this.probeError = operation.error?.message ?? ''
+    if (operation.status === 'completed' && operation.source_kind === 'candidate' && this.activeProbeSource?.kind === 'candidate' && this.candidateForProbe?.candidate_token === this.activeProbeSource.candidate_token && operation.media?.source.display_name === this.candidateForProbe.display_name) {
+      this.pendingCandidate = this.candidateForProbe
+      this.candidateForProbe = null
+      this.changed()
+    }
+    this.notify()
+  }
+  async cancelProbe() {
+    if (this.probeStatus !== 'running' || !this.probeOperation) return
+    const operationId = this.probeOperation.operation_id
+    const sequence = ++this.probeSequence
+    this.clearProbeTimer()
+    this.probeStatus = 'cancelled'; this.probeError = ''
+    try {
+      const operation = (await this.api.cancelSourceVideoProbe(operationId)).operation
+      if (sequence === this.probeSequence && !this.disposed) this.probeOperation = operation
+    } catch {
+      if (sequence === this.probeSequence && !this.disposed) this.probeOperation = { operation_id: operationId, status: 'cancelled', source_kind: this.activeProbeSource?.kind ?? 'current' }
+    }
+    if (sequence === this.probeSequence && !this.disposed) this.notify()
+  }
+  private probeMessage(error: unknown) {
+    if (error instanceof ProjectApiError) return error.message
+    return '视频检查失败，请重试。'
   }
   // The desktop close hook may await this, but never starts an undebounced save.
   async prepareToClose(): Promise<void> {
@@ -140,5 +241,12 @@ export class PreparationProjectState {
     await Promise.race([this.inFlight, new Promise<void>((resolve) => { timeout = setTimeout(resolve, 1000) })])
     if (timeout !== undefined) clearTimeout(timeout)
   }
-  dispose() { this.disposed = true; this.clearTimer() }
+  dispose() {
+    const activeOperation = this.probeStatus === 'running' ? this.probeOperation?.operation_id : undefined
+    this.disposed = true
+    this.clearTimer()
+    this.probeSequence++
+    this.clearProbeTimer()
+    if (activeOperation) void this.api.cancelSourceVideoProbe(activeOperation).catch(() => {})
+  }
 }
