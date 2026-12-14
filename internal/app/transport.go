@@ -19,10 +19,11 @@ type Response[T any] struct {
 
 // Error is a transport-safe failure description.
 type Error struct {
-	Code    string `json:"code"`
-	Path    string `json:"path,omitempty"`
-	Message string `json:"message"`
-	Hint    string `json:"hint,omitempty"`
+	Code            string `json:"code"`
+	Path            string `json:"path,omitempty"`
+	Message         string `json:"message"`
+	Hint            string `json:"hint,omitempty"`
+	CurrentRevision string `json:"current_revision,omitempty"`
 }
 
 func Success[T any](data T, warnings ...string) Response[T] {

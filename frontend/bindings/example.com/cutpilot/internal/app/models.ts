@@ -3,36 +3,77 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as json$0 from "../../../../encoding/json/models.js";
+import * as domain$0 from "../domain/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
 
-export interface Artifact {
-    "ref"?: string;
-    "digest"?: string;
-    "source_revision": string;
-    "metadata"?: { [_ in string]?: string } | null;
+export interface B1CreateCurrentProjectRequest {
+    "manuscript": domain$0.B1Manuscript;
+    "source_video_candidate"?: B1SourceVideoCandidate | null;
 }
 
-export interface ArtifactCurrent {
-    "current": boolean;
-}
-
-export interface ArtifactCurrentRequest {
-    "project_id": string;
-    "id": string;
-    "source_revision": string;
+export interface B1CreateCurrentProjectResponse {
+    "ok": boolean;
+    "data"?: B1ProjectResponse | null;
+    "warnings"?: string[] | null;
+    "error"?: Error | null;
 }
 
 /**
- * CreateJobRequest starts an operation bound to the current project revision.
+ * These concrete envelopes keep the Wails binding surface named and stable.
+ * The frontend adapter unwraps Data and turns Error into a rejected promise.
  */
-export interface CreateJobRequest {
+export interface B1LoadCurrentProjectResponse {
+    "ok": boolean;
+    "data"?: store$0.B1LoadResult | null;
+    "warnings"?: string[] | null;
+    "error"?: Error | null;
+}
+
+export interface B1ProjectResponse {
+    "project": domain$0.B1Project;
+}
+
+export interface B1SaveCurrentProjectRequest {
     "project_id": string;
-    "base_revision"?: string;
-    "source_revision": string;
-    "identity": string;
-    "id"?: string;
-    "kind": string;
-    "parameters"?: { [_ in string]?: string } | null;
+    "expected_revision": string;
+    "manuscript": domain$0.B1Manuscript;
+    "source_video_update": B1SourceVideoUpdate;
+}
+
+export interface B1SaveCurrentProjectResponse {
+    "ok": boolean;
+    "data"?: B1ProjectResponse | null;
+    "warnings"?: string[] | null;
+    "error"?: Error | null;
+}
+
+export interface B1SelectSourceVideoEnvelope {
+    "ok": boolean;
+    "data"?: B1SelectSourceVideoResponse | null;
+    "warnings"?: string[] | null;
+    "error"?: Error | null;
+}
+
+export interface B1SelectSourceVideoResponse {
+    "cancelled": boolean;
+    "source_video"?: B1SourceVideoCandidate | null;
+}
+
+/**
+ * B1SourceVideoCandidate is deliberately smaller than the persisted source
+ * reference. The token is opaque to the UI and is valid for one successful
+ * create/save operation only.
+ */
+export interface B1SourceVideoCandidate {
+    "candidate_token": string;
+    "display_name": string;
+}
+
+export interface B1SourceVideoUpdate {
+    "op": string;
+    "candidate"?: B1SourceVideoCandidate | null;
 }
 
 /**
@@ -43,391 +84,5 @@ export interface Error {
     "path"?: string;
     "message": string;
     "hint"?: string;
-}
-
-export interface ExportProjectRequest {
-    "project_id": string;
-    "source_revision": string;
-}
-
-export interface ExportProjectResponse {
-    "job": JobSnapshot;
-    "output_path": string;
-}
-
-export interface GetJobRequest {
-    "project_id": string;
-    "id": string;
-}
-
-export interface HistoryActionData {
-    "revision": string;
-}
-
-export interface HistoryActionEnvelope {
-    "ok": boolean;
-    "data"?: HistoryActionData | null;
-    "error"?: wireError | null;
-}
-
-export interface HistoryData {
-    "undo": HistoryEntryData[] | null;
-    "redo": HistoryEntryData[] | null;
-}
-
-export interface HistoryEntryData {
-    "id": string;
-}
-
-export interface HistoryEnvelope {
-    "ok": boolean;
-    "data"?: HistoryData | null;
-    "error"?: wireError | null;
-}
-
-export interface HistoryProjectRequest {
-    "project_id": string;
-}
-
-export interface HistoryRequest {
-    "project_id": string;
-    "direction": string;
-}
-
-export interface JobFailure {
-    "code": string;
-    "message": string;
-    "retryable": boolean;
-}
-
-export interface JobRequest {
-    "project_id": string;
-    "id": string;
-    "base_revision"?: string;
-}
-
-export interface JobSnapshot {
-    "project_id": string;
-    "id": string;
-    "identity": string;
-    "kind": string;
-    "source_revision": string;
-    "status": string;
-    "progress": number;
-    "retry_count": number;
-    "artifact"?: Artifact | null;
-    "failure"?: JobFailure | null;
-}
-
-export interface ListJobsRequest {
-    "project_id": string;
-}
-
-/**
- * PlaybackData describes the revision-bound export job and same-origin URL
- * used by an HTML video element. The URL never contains a filesystem path.
- */
-export interface PlaybackData {
-    "job": JobSnapshot;
-    "url": string;
-}
-
-/**
- * PreviewFrameData is the successful frame payload. Time and revision remain
- * strings at the wire boundary so JavaScript cannot lose integer precision.
- */
-export interface PreviewFrameData {
-    "image": string;
-    "mime_type": string;
-    "encoding": string;
-    "time_us": string;
-    "source_revision": string;
-    "width": number;
-    "height": number;
-}
-
-/**
- * PreviewFrameRequest is the revision-aware request used by the Wails
- * adapter. Its fields are decimal strings at the JSON boundary.
- */
-export interface PreviewFrameRequest {
-    "project_id": string;
-    "revision": string;
-    "time_us": string;
-}
-
-/**
- * PreviewFrameResponse is the stable Wails response envelope.
- */
-export interface PreviewFrameResponse {
-    "ok": boolean;
-    "data"?: PreviewFrameData | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-/**
- * Response is the stable transport envelope shared with the frontend.
- * Constructors keep success and failure payloads mutually exclusive.
- */
-export interface Response<T> {
-    "ok": boolean;
-    "data"?: T | null;
-    "warnings"?: string[] | null;
-    "error"?: Error | null;
-}
-
-export interface cleanupProposalsEnvelope {
-    "ok": boolean;
-    "data"?: cleanupProposalsResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface cleanupProposalsResponse {
-    "ops": wireOp[] | null;
-}
-
-export interface dispatchTurnEnvelope {
-    "ok": boolean;
-    "data"?: dispatchTurnResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface dispatchTurnRequest {
-    "turn": wireTurn;
-}
-
-export interface dispatchTurnResponse {
-    "turn": wireTurn;
-    "revision": string;
-}
-
-export interface findWordsRequest {
-    "query": string;
-}
-
-export interface importProjectData {
-    "project_id": string;
-    "revision": string;
-    "asset_id": string;
-    "duration_us": string;
-    "word_count": number;
-}
-
-export interface importProjectDocumentRequest {
-    "project_id": string;
-    "video_path": string;
-    "document_path": string;
-}
-
-export interface importProjectEnvelope {
-    "ok": boolean;
-    "data"?: importProjectData | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface importProjectFilesRequest {
-    "project_id": string;
-    "video_path": string;
-    "transcript_path": string;
-}
-
-export interface importProjectRequest {
-    "project_id": string;
-    "video_path": string;
-    "transcript_json": string | null;
-}
-
-export interface importProjectVideoRequest {
-    "project_id": string;
-    "video_path": string;
-}
-
-export interface projectSummaryData {
-    "project_id": string;
-    "revision": string;
-    "duration_us": string;
-    "asset_count": number;
-    "clip_count": number;
-    "word_count": number;
-}
-
-export interface projectSummaryResponse {
-    "ok": boolean;
-    "data"?: projectSummaryData | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface rangeRequest {
-    "range": wireRange;
-}
-
-/**
- * recoveryStatusData describes the current project and its persisted source
- * media. Source availability is read-only and never changes canonical state.
- */
-export interface recoveryStatusData {
-    "project_id": string;
-    "revision": string;
-    "asset_id"?: string;
-    "source_path"?: string;
-    "source_available": boolean;
-    "digest"?: string;
-    "source_status": string;
-    "status": string;
-}
-
-export interface recoveryStatusResponse {
-    "ok": boolean;
-    "data"?: recoveryStatusData | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface scenePlanEnvelope {
-    "ok": boolean;
-    "data"?: scenePlanResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface scenePlanResponse {
-    "clips": wireClip[] | null;
-}
-
-export interface searchTemplatesEnvelope {
-    "ok": boolean;
-    "data"?: searchTemplatesResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface searchTemplatesRequest {
-    "query": string;
-}
-
-export interface searchTemplatesResponse {
-    "templates": templateDescriptor[] | null;
-}
-
-export interface templateDescriptor {
-    "id": string;
-    "name": string;
-}
-
-export interface templateSchemaEnvelope {
-    "ok": boolean;
-    "data"?: templateSchemaResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface templateSchemaRequest {
-    "template_id": string;
-}
-
-export interface templateSchemaResponse {
-    "schema": json$0.RawMessage;
-}
-
-export interface timelineEnvelope {
-    "ok": boolean;
-    "data"?: timelineResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface timelineResponse {
-    "clips": wireClip[] | null;
-    "overlays": wireOverlay[] | null;
-}
-
-export interface wireAnchor {
-    "word_id": string;
-    "offset_us": string;
-}
-
-export interface wireAsset {
-    "id": string;
-    "role": string;
-    "duration_us": string;
-    "source_path"?: string;
-    "digest"?: string;
-}
-
-export interface wireClip {
-    "id": string;
-    "asset_id": string;
-    "source": wireRange;
-}
-
-export interface wireError {
-    "code": string;
-    "path"?: string;
-    "message": string;
-    "hint"?: string;
-}
-
-export interface wireOp {
-    "kind": string;
-    "asset"?: wireAsset | null;
-    "clip"?: wireClip | null;
-    "word"?: wireWord | null;
-    "overlay"?: wireOverlay | null;
-    "id"?: string;
-    "word_id"?: string;
-    "start_word_id"?: string;
-    "end_word_id"?: string;
-    "reason"?: string;
-    "confidence"?: number;
-    "text"?: string;
-    "words"?: wireWord[] | null;
-    "source"?: wireRange;
-    "range"?: wireRange;
-    "index"?: number;
-    "overlay_snapshot"?: wireOverlay[] | null;
-    "clip_snapshot"?: wireClip[] | null;
-}
-
-export interface wireOverlay {
-    "id": string;
-    "template_id": string;
-    "lane": string;
-    "start_us": string;
-    "duration_us": string;
-    "anchor"?: wireAnchor | null;
-}
-
-export interface wireRange {
-    "start_us": string;
-    "end_us": string;
-}
-
-export interface wireTurn {
-    "id": string;
-    "project_id"?: string;
-    "base_revision"?: string;
-    "actor"?: string;
-    "ops": wireOp[] | null;
-}
-
-export interface wireWord {
-    "id": string;
-    "source": wireRange;
-    "text": string;
-}
-
-export interface wordsEnvelope {
-    "ok": boolean;
-    "data"?: wordsResponse | null;
-    "warnings"?: string[] | null;
-    "error"?: wireError | null;
-}
-
-export interface wordsResponse {
-    "words": wireWord[] | null;
+    "current_revision"?: string;
 }
