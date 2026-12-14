@@ -1,97 +1,111 @@
-# CutPilot Agent 工作说明
+# CutPilot Agent 协作与交付规范
 
-## 先读什么
-
-开始任何实现前，按以下顺序阅读：
+## 必读入口
 
 1. `CLAUDE.md`
-2. `docs/产品需求-P0.md`
-3. `docs/架构与详细设计-P0.md`
-4. `docs/交付状态与验收矩阵.md`
-5. `docs/双Agent并行开发规则.md`
-6. 与任务对应的代码和测试
+2. `docs/产品定义.md` 与 `docs/用户流程.md`
+3. 与本任务对应的模块设计和协议文档
+4. `docs/开发计划.md` 当前阶段及依赖
+5. 相关代码、测试和 git 工作树
 
-## 任务判断
+旧文档只用于理解历史兼容性，不得覆盖新版产品定义。每项任务标记 `docs/开发计划.md` 中的阶段和模块 ID。
 
-每个任务必须先标注：
+## 目标产品
 
-- `P0-blocker`：阻塞真实粗剪闭环；
-- `P0-hardening`：不改变主流程，但影响可靠性、恢复或验收；
-- `P1`：P0 通过后再做；
-- `future`：当前不实现。
+文稿 + 本地口播视频 → 外部语音转写/强制对齐（先取得授权）→ 用户审核 → 本地规则模板生成讲解视觉 → 真实预览 → H.264/AAC MP4 导出。
 
-没有明确标签的任务不得开始实现。
+界面不应变成专业剪辑器。没有用户资产时不显示 fixture。外部对齐、视觉计划、preview/export 均必须是真实接线能力，不得用 mock 宣称完成。
 
-## 两个实现 Agent 的边界
+## 协作角色与目录所有权
 
-### 后端 Agent
+下列角色是可选任务分工，不要求同时启动多个 Agent。仅对互不冲突、输入协议已冻结的任务分配协作；未明确分配时由主 Agent 单线程推进。
 
-只负责：
+### 产品/协议负责人（主 Agent）
 
-- `internal/app`
-- `internal/domain`
-- `internal/jobs`
-- `internal/media`
-- `internal/render`
-- `internal/store`
-- `internal/transcript`
-- `main.go`
-- Go 测试和必要的 P0 详细设计
-
-重点是项目生命周期、真实导入、ripple 媒体渲染、preview/export executor、job cancel/retry 和恢复。
+- 在用户已确认的产品范围内负责方案收敛、跨模块协议冻结、`README.md`、`CLAUDE.md`、`AGENTS.md`、`docs/`、根配置和最终集成。
+- 负责决定阶段依赖与可并行切片；确保协议先冻结，再并行实现。
 
 ### 前端 Agent
 
-只负责：
+- 所有权：`frontend/`，但不得改 Go wire contract、后端 binding 生产端或根产品协议。
+- 负责 Bun/Svelte 迁移、Skeleton UI 兼容性、可访问交互和前端测试。
+- 不得将 Go bindings 手工修改作为长期方案；如调用形状变化，提交 binding 生成需求给主 Agent。
 
-- `frontend/src`
-- 前端测试
-- 前端用户流程和 P0 相关中文说明
+### 项目与领域 Agent
 
-重点是真实导入输入、转写编辑、源区间选择、Turn 提交、projection 刷新、预览、导出任务状态和错误恢复。
+- 所有权：`internal/domain/`、`internal/store/` 及相应测试。
+- 负责 Manuscript、Project、Paragraph、Alignment、VisualPlan 的 canonical state 和迁移。
 
-### 主 Agent
+### 媒体/对齐 Agent
 
-负责：
+- 所有权：`internal/media/`、`internal/alignment/`（建立后）及其测试；只实现已冻结的 provider-neutral 接口。
+- 负责本地探测、音频提取、供应方 adapter、凭据引用、上传授权和对齐结果校验。
+- 供应方选型和适配协议由主 Agent 冻结；主 Agent 的批准不能替代用户对外部上传和计费请求的明确授权。未经用户授权不得发送真实用户媒体。
 
-- 冻结 Go/TypeScript wire contract；
-- 重新生成 Wails bindings；
-- 处理跨边界集成；
-- 维护根文档和验收矩阵；
-- 运行全量验证；
-- 进行 Windows 真实验收；
-- 做最终提交。
+### 视觉模板 Agent
 
-## 不可并行的内容
+- 所有权：`internal/visual/`（建立后）、`templates/` 中明确分配的模板资源及测试。
+- 只实现声明式、确定性、版本化规则模板；不编写任意代码执行器，不改 render protocol。
 
-以下事项必须先由主 Agent 决定：
+### 渲染/导出 Agent
 
-- `ImportProject` 是创建新项目还是向已有项目追加资产；P0 必须保证单视频状态可渲染。
-- render plan 的字段和 FFmpeg trim/concat 语义。
-- job 状态、错误码、重试和 artifact current 规则。
-- undo/redo 的 inverse Turn 语义。
-- Wails 方法签名和生成 binding。
+- 所有权：`internal/render/`、`internal/jobs/` 及相应测试；协议变更需先由主 Agent 冻结。
+- 负责 render plan 真正包含讲解视觉、FFmpeg argv、预览/导出一致、取消/重试和 artifact current。
 
-## 交接格式
+### 集成验收 Agent
 
-每个 Agent 完成一项任务后必须报告：
+- 默认只读验证；按授权可维护 `docs/verification/` 中的脱敏记录。
+- 不与实现 Agent 同时改产品、协议或实现文件；不把 fixture/CI 结果当真实桌面验收。
+
+### 共享边界
+
+- `internal/app/`、`main.go`、`frontend/bindings/`、`go.mod`、`Taskfile.yml`、lockfiles、根文档均是集成文件，由主 Agent 修改；如需变更必须提交接口提案或变更清单。
+- 不同 Agent 不得同时写同一文件。每项并行工作必须给出允许路径、禁止路径、输入协议版本和交接格式。
+
+## 协议与迭代规则
+
+面向用户、开发者和 Agent 的文档统一使用简体中文；代码注释可使用英文，协议字段名和错误码保持英文。
+
+1. 当前先完成文档与技术 spike，不并行开发尚未冻结的 domain/wire 协议。
+2. 每个模块依次经过：目标/不做事项 → API 与数据结构 → 错误和取消语义 → 示例 → 验收条款 → 主 Agent 冻结。
+3. 冻结后按文件所有权并行实现；跨层消费方不得自行猜测契约。
+4. 每次交付只包含一个模块或紧密耦合的垂直切片，集成后运行相关测试，再进入下一阶段。
+5. 后端接口改变时重新生成 Wails bindings；不长期手工维护生成结果。
+6. 每个 Agent 完成后按以下格式汇报：
 
 ```text
-任务标签：P0-blocker / P0-hardening / P1 / future
-修改文件：...
-行为变化：...
-测试命令：...
-测试结果：...
-已知限制：...
-下一步依赖：...
+阶段/模块：
+修改文件：
+冻结协议版本：
+行为变化：
+测试命令及真实结果：
+桌面集成是否验证：
+已知限制：
+交接依赖：
 ```
 
-## 禁止事项
+## 安全、隐私和数据保护
 
-- 不把 fixture、mock、timer、fake runner、placeholder 或未接线的接口称为真实完成。
-- 不擅自加入知识库、引用、ASR、Remotion、TTS 或其他后续能力来扩大 P0。
-- 不修改生成 binding 文件后跳过生成器验证。
-- 不让 UI 直接修改 Go 规范状态。
-- 不将源媒体上传到外部服务。
-- 不执行 shell 拼接的 FFmpeg 或任意模型生成命令。
-- 不提交密钥、媒体、导出文件、数据库和本地配置。
+- 外部对齐仅传输经用户明确授权的必要音频与文稿；默认不上传源视频。不得在未授权下调用外部服务或使用真实个人媒体测试。
+- API 密钥由 Go 后端从 Windows 凭据管理器或受限本地配置读取；不得由 UI 读取、不得进入 SQLite 项目状态、日志、崩溃报告或测试快照。
+- 请求超时、有限重试、429 backoff、用户取消及供应方错误按冻结协议实现；不得自动无限重试。
+- 外部结果严格校验时间戳单调性、范围、置信度、项目版本和响应大小；拒绝不合法结果，不改变已提交项目。
+- FFmpeg 使用直接参数数组，不经 shell；外部模型不能输出执行命令、路径、脚本、HTML、CSS、filtergraph 或任意模板代码。
+- 限制下载与生成资源大小、路径和类型；禁止路径穿越、任意远程资源嵌入和未经许可资源。
+- 不提交 `.env`、凭据、媒体、导出、数据库、用户项目、临时构建产物。
+- 删除文件、覆盖用户数据或修改持久状态前，必须先检查目标并确保操作在本轮授权内。
+
+## 测试和验收
+
+- 单元/集成测试必须使用明确标注的 fixture 和 fake provider；不得把这些结果报告为真实供应方能力。
+- 对齐测试应验证授权前不发请求、请求仅含允许数据、结果校验、超时、429、取消和重试上限。
+- 视觉测试应验证输入相同、模板版本相同时输出稳定；无证据内容不得被扩写为事实。
+- 渲染测试应验证视觉进入 render plan，preview 与 export 使用相同 plan；FFmpeg argv 不可被模型输出注入。
+- Windows 验收至少覆盖干净项目空状态、Unicode 路径、文稿输入、授权提示、真实对齐或真实 provider 测试账户、视觉预览/导出一致、取消/失败/重试、重开和源媒体缺失。
+- 所有失败都记录阶段、错误码、复现步骤和环境；不得用“构建成功”代替用户流程验证。
+
+## Git 与外部操作
+
+- 不自动 commit、push、merge、发布或创建外部工单；只有当前用户明确要求时执行。
+- 用户明确要求 commit 时，只提交本任务应有的文件，先检查 `git diff` 和状态，避免带入其他工作树改动；commit message 以中文或英文准确说明范围。
+- 不提交媒体、导出、密钥、本地数据库和本机配置。

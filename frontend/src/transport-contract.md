@@ -1,7 +1,8 @@
-# 前端 Transport 契约说明
+# 旧 React transport 契约说明
 
-- 本文件是实现说明，不替代 `docs/contracts/p0-rough-cut.md`。
-- 当前 P0 使用 Wails 官方生成 bindings；fixture 只用于测试和独立浏览器预览。
+- 本文件只记录旧粗剪前端 transport，不是新版协议。
+- 新版目标与协议见 `docs/数据模型与协议.md`；该文档未标记冻结前禁止新版跨层实现。
+- 当前 P0 旧协议仅用于迁移评估；fixture 只允许测试，不可作为新产品运行状态。
 
 ## Wire 约定
 

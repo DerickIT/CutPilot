@@ -1,99 +1,99 @@
 {
-  "version": 2,
-  "product": "CutPilot P0 可用粗剪原型",
-  "requirements": "docs/产品需求-P0.md",
-  "contract": "docs/contracts/p0-rough-cut.md",
-  "status_matrix": "docs/交付状态与验收矩阵.md",
+  "version": 3,
+  "product": "CutPilot 文稿驱动的口播讲解视频创作工具",
+  "product_definition": "docs/产品定义.md",
+  "development_plan": "docs/开发计划.md",
+  "acceptance": "docs/验收标准.md",
   "items": [
     {
-      "id": "P0-01",
-      "title": "完成干净的项目生命周期",
+      "id": "MVP-A1",
+      "title": "冻结新版产品与研发文档",
       "priority": "P0",
-      "status": "部分完成",
-      "owner": "后端 Agent",
-      "acceptance": ["新建或打开单视频项目", "导入不叠加 fixture", "关闭重开保持 revision 和 Turn 历史"],
+      "status": "产品与文档基线 v1 已审查；数据/wire 仍为草案",
+      "owner": "主 Agent",
+      "acceptance": ["产品目标与用户流程一致", "文档规定外部音频/文稿上传必须明确授权", "文档规定真实讲解视觉进入共享渲染计划", "AGENTS.md 与 CLAUDE.md 分工无冲突"],
       "depends_on": []
     },
     {
-      "id": "P0-02",
-      "title": "接通真实视频和 timed JSON 导入 UI",
+      "id": "MVP-A2",
+      "title": "Bun、Svelte、Skeleton UI 与 Wails 技术 spike",
       "priority": "P0",
-      "status": "已接通，真实 GUI 待验证",
-      "owner": "前端 Agent",
-      "acceptance": ["选择 Unicode 视频路径", "输入 timed JSON", "失败不产生半个项目", "成功后刷新 projection"],
-      "depends_on": ["P0-01"]
+      "status": "未开始",
+      "owner": "待分配",
+      "acceptance": ["使用锁定版本构建静态资源", "Wails Windows 窗口真实显示并交互", "验证 Skeleton standalone Vite 兼容", "不覆盖现有前端工作树"],
+      "depends_on": ["MVP-A1"]
     },
     {
-      "id": "P0-03",
-      "title": "接通转写编辑和 ripple 删除",
+      "id": "MVP-A3",
+      "title": "准备内容与空项目视觉方向小样",
       "priority": "P0",
-      "status": "已接通，真实 GUI 待验证",
-      "owner": "前后端 Agent",
-      "acceptance": ["提交 transcript.edit_word", "提交 clip.ripple_delete_range", "保留 source ID/range", "revision 正确增加"],
-      "depends_on": ["P0-01", "P0-02"]
+      "status": "未开始",
+      "owner": "主 Agent 与用户审阅",
+      "acceptance": ["统一字体及视觉层级", "真实空状态无模拟资产", "用户确认文稿与视频布局"],
+      "depends_on": ["MVP-A2"]
     },
     {
-      "id": "P0-04",
-      "title": "让 render plan 真正剪辑媒体",
+      "id": "MVP-A4",
+      "title": "单卡片真实视频合成、播放与导出 spike",
       "priority": "P0",
-      "status": "真实 Service/FFmpeg 已验证，8 秒场景待验证",
-      "owner": "后端 Agent",
-      "acceptance": ["Plan.Segments 驱动 trim/concat", "删除 8 秒后媒体和字幕都缩短 8 秒", "真实 FFmpeg 输出可播放"],
-      "depends_on": ["P0-03"]
-    },
-    {
-      "id": "P0-05",
-      "title": "完成 preview/export job executor",
-      "priority": "P0",
-      "status": "真实 Service/FFmpeg 已验证，GUI 异常场景待验证",
-      "owner": "后端 Agent",
-      "acceptance": ["返回真实 PNG", "输出 H.264 MP4", "支持取消、失败、重试和 artifact current"],
-      "depends_on": ["P0-04"]
-    },
-    {
-      "id": "P0-06",
-      "title": "接通前端任务状态和恢复交互",
-      "priority": "P0",
-      "status": "已接通，前端自动化验证通过，真实 GUI 待验收",
-      "owner": "前端 Agent",
-      "acceptance": ["显示真实进度", "取消真正停止任务", "失败可重试", "旧 revision 不显示为 current"],
-      "depends_on": ["P0-05"]
-    },
-    {
-      "id": "P0-07",
-      "title": "完成 Windows clean-install 验收",
-      "priority": "P0",
-      "status": "未完成",
+      "status": "未开始",
       "owner": "主 Agent",
-      "acceptance": ["Unicode 视频", "timed JSON", "改词", "删 8 秒", "预览", "导出", "取消/重试", "关闭重开", "undo/redo"],
-      "depends_on": ["P0-06"]
+      "acceptance": ["隔离目录与本地合成音视频，不调用外部 AI", "先冻结 spike 最小计划", "同一计划产生含中文卡片的预览与 MP4", "WebView2 有画面有声音且可 seek", "ffprobe 与实际帧检查", "生成媒体不提交"],
+      "depends_on": ["MVP-A2"]
     },
     {
-      "id": "P1-01",
-      "title": "增加 SRT/VTT 和可选 local ASR",
-      "priority": "P1",
-      "status": "后续版本",
-      "owner": "待分配",
-      "acceptance": ["复用严格 timed transcript 校验边界", "没有模型或 gateway 时手动 timed JSON 流程仍可用"],
-      "depends_on": ["P0-07"]
+      "id": "MVP-B1",
+      "title": "冻结新项目数据模型与旧项目兼容策略",
+      "priority": "P0",
+      "status": "草案",
+      "owner": "主 Agent",
+      "acceptance": ["仅当前项目/文稿/单视频及保存恢复协议冻结", "迁移可回滚且不覆盖旧数据", "Wails request/response/error contract 有测试向量", "Alignment/VisualPlan/RenderPlan 留待对应阶段冻结"],
+      "depends_on": ["MVP-A3", "MVP-A4"]
     },
     {
-      "id": "P1-02",
-      "title": "实现 skill/template 驱动的场景化适配",
-      "priority": "P1",
-      "status": "设计已冻结，待 P0 完成",
+      "id": "MVP-C1",
+      "title": "Svelte 空状态、文稿和视频真实导入",
+      "priority": "P0",
+      "status": "未开始",
       "owner": "待分配",
-      "acceptance": ["skill 和模板为声明式版本化对象", "根据 transcript anchor 生成可审核 ScenePlan", "支持背景、讲解概念和样式 token 适配", "用户接受后以原子 Turn 写入 overlay", "预览/导出使用共享 render plan", "模板、背景和概念来源可追溯", "不执行任意代码或输出 FFmpeg 参数"],
-      "depends_on": ["P0-07", "P1-01"]
+      "acceptance": ["无 fixture 生产路径", "可输入/导入文稿", "Unicode 视频可探测", "重开恢复文稿及视频状态"],
+      "depends_on": ["MVP-B1"]
     },
     {
-      "id": "P2-01",
-      "title": "增加知识点、引用和语义剪辑建议",
-      "priority": "P2",
-      "status": "后续版本",
+      "id": "MVP-D1",
+      "title": "provider-neutral 外部语音转写与强制对齐",
+      "priority": "P0",
+      "status": "供应方待评估，接口草案",
       "owner": "待分配",
-      "acceptance": ["所有建议带 transcript anchor、reason、confidence 和审核状态", "建议不能静默修改 canonical state"],
-      "depends_on": ["P1-02"]
+      "acceptance": ["供应方输出真实 timestamp", "未授权时不发请求", "默认不上传源视频", "凭据不进入 UI/数据库/日志", "超时、429、取消、重试和坏响应有测试", "真实合成样本 smoke test 单独 opt-in"],
+      "depends_on": ["MVP-B1", "MVP-C1"]
+    },
+    {
+      "id": "MVP-E1",
+      "title": "段落级确定性规则视觉计划",
+      "priority": "P0",
+      "status": "设计基线已建立",
+      "owner": "待分配",
+      "acceptance": ["一种风格、章节标题/关键词强调/重点句卡三类受控模板", "每个生成内容锚定原文", "输入及版本相同时结果稳定", "不扩写无来源事实"],
+      "depends_on": ["MVP-D1"]
+    },
+    {
+      "id": "MVP-F1",
+      "title": "共享 RenderPlan 的真实预览与 H.264/AAC 导出",
+      "priority": "P0",
+      "status": "设计基线已建立",
+      "owner": "待分配",
+      "acceptance": ["讲解视觉真实进入 RenderPlan", "WebView2 真实预览", "预览/导出视觉一致", "取消失败重试和 artifact current 有边界测试"],
+      "depends_on": ["MVP-E1"]
+    },
+    {
+      "id": "MVP-G1",
+      "title": "Windows MVP clean-user 真实验收",
+      "priority": "P0",
+      "status": "未开始",
+      "owner": "主 Agent",
+      "acceptance": ["真实文稿视频/对齐/审核/视觉/预览/导出闭环", "Unicode 路径", "关闭重开", "脱敏验收证据归档"],
+      "depends_on": ["MVP-F1"]
     }
   ]
 }

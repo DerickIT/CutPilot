@@ -1,67 +1,46 @@
-# CutPilot 项目协作规则
+# CutPilot 项目执行规则
 
-## 项目目标
+## 当前产品目标
 
-CutPilot 当前只交付 P0 可用粗剪闭环：在 Windows 桌面应用中导入一条本地中文口播视频和一份严格带时间的转写，修改转写文字，删除源区间并进行 ripple 拼接，预览真实结果，导出本地 H.264 MP4，关闭后重新打开项目继续编辑。
+CutPilot 正从“timed JSON 粗剪器”转向“文稿驱动的口播讲解视频创作工具”。首期用户流程、范围和验收以以下文档为准：
 
-P0 的唯一验收入口是 [`docs/contracts/p0-rough-cut.md`](docs/contracts/p0-rough-cut.md)。产品需求、架构和任务状态分别见：
+1. [`docs/产品定义.md`](docs/产品定义.md)
+2. [`docs/用户流程.md`](docs/用户流程.md)
+3. [`docs/交互与视觉规范.md`](docs/交互与视觉规范.md)
+4. [`docs/外部对齐设计.md`](docs/外部对齐设计.md)
+5. [`docs/数据模型与协议.md`](docs/数据模型与协议.md)
+6. [`docs/开发计划.md`](docs/开发计划.md)
+7. [`docs/验收标准.md`](docs/验收标准.md)
 
-- [`docs/产品需求-P0.md`](docs/产品需求-P0.md)
-- [`docs/架构与详细设计-P0.md`](docs/架构与详细设计-P0.md)
-- [`docs/交付状态与验收矩阵.md`](docs/交付状态与验收矩阵.md)
-- [`docs/双Agent并行开发规则.md`](docs/双Agent并行开发规则.md)
-- [`project-items.json`](project-items.json)
+`docs/开发计划.md` 是当前迭代顺序的唯一入口。旧粗剪需求不再是新版功能依据；旧文档清理必须遵守 `AGENTS.md` 的历史和兼容性规则。
 
-## 当前范围
+## 已冻结的产品决策
 
-P0 只支持一个主视频资产、严格 timed JSON 转写、本地处理、基础字幕和粗剪。SRT/VTT、ASR、知识点、引用、AI 场景规划、Remotion、云端 TTS、多机位、多素材自由编辑和完整专业 NLE 都属于后续版本。
+- 用户输入为文稿与本地口播视频，不要求 timed JSON。
+- 文稿与口播时间由外部语音识别/强制对齐服务产生可验证的时间数据；普通文本模型不得猜测时间。
+- 上传音频、文稿前必须向用户说明数据范围、供应方和保留政策并获得明确同意；默认不上传原始视频。
+- 第一版讲解视觉使用本地、确定性规则模板；模型不得提供可执行代码或任意渲染参数。
+- 首屏没有已导入视频时必须显示真正空状态，不显示 fixture 预览、人像或模拟资产。
+- 导出的讲解视觉必须由 render plan 实际渲染；预览和导出使用同一份 plan。
+- 技术候选为 Bun + Svelte 5 + Vite + Skeleton UI；完成 Wails/WebView2 独立构建 spike 前不得批量迁移现有前端。
+- Go 后端按可复用边界逐模块迁移，不整体推倒重写。
 
-## 架构不变量
+## 架构与安全不变量
 
-- Go `domain.State` 是规范项目状态的唯一来源；React 只能保存交互状态和服务端 projection。
-- 所有持久化编辑必须经过类型化 `Op`，由一个或多个 `Op` 组成原子 `Turn`。
-- `revision` 和时间值在 wire 层使用十进制字符串；代码中的字段名、错误码、Op kind 和协议值保持英文。
-- 时间使用有符号微秒，区间使用半开区间 `[start,end)`。
-- 源时间和时间线时间必须分离；删除后字幕和媒体都必须使用同一份 source-to-timeline mapping。
-- FFmpeg 通过直接参数数组调用，不经过 shell；UI、模型和用户输入不得注入任意 filtergraph 或命令。
-- 预览和导出必须共享同一份 render plan。
-- 导出失败、取消、进程退出不得修改已提交的规范项目状态。
-- 旧 revision 的 artifact 不能被标记为 current。
+- Go 持有规范持久化状态；UI 只发类型化命令并展示服务端 projection。
+- 外部 AI 使用 provider-neutral 接口；密钥不得进入前端、项目数据库、日志或提交。
+- 音频/文稿上传需显式授权；默认不得上传原视频。取消、超时、服务不可用时不得伪造结果或破坏已保存项目。
+- FFmpeg 使用固定参数数组启动，不经过 shell；模型输出不是命令、filtergraph、路径或模板代码。
+- 预览与导出共享实际可执行的 render plan。
+- 失败或取消的任务不改变已提交项目状态；artifact 必须绑定输入版本并校验 current。
+- fixture/mock 只用于测试，不得进入真实启动路径或冒充真实导入、对齐、预览、视觉生成和导出。
+- 任何外部发布、commit、push、合并、删除用户数据或覆盖不可逆资产，必须有当前用户明确授权；提交规则还见 `AGENTS.md`。
 
-## 代码修改规则
+## 开发前和验证
 
-- 先读 [`docs/交付状态与验收矩阵.md`](docs/交付状态与验收矩阵.md)，确认任务属于 P0、P1 还是未来范围。
-- 不把 fixture、mock、timer simulation 或 placeholder 报告为真实能力。
-- 修改 Go wire struct 后必须重新生成 Wails bindings：`wails3 generate bindings -ts -i`。
-- 不手工长期维护生成的 binding 文件；只有生成器不可用时才可做临时同步，并必须记录原因。
-- 新增或改变跨层行为时，至少增加对应的 Go 或前端测试。
-- 不在同一工作周期中同时修改协议定义和消费方；先冻结接口，再并行实现。
-- 代码注释可以使用英文；面向用户、开发者和 Agent 的文档统一使用简体中文。
-- 不提交媒体文件、导出文件、凭据、`.env`、本地数据库或临时构建产物。
-- 不提交、推送、合并或发布，除非当前用户明确要求。
-
-## 验证要求
-
-相关 Go 修改至少运行：
-
-```text
-gofmt -w <changed-go-files>
-go test ./...
-go vet ./...
-git diff --check
-```
-
-前端修改至少运行：
-
-```text
-npm --prefix frontend ci
-npm --prefix frontend exec tsc -- --noEmit
-npm --prefix frontend test
-npm --prefix frontend run build
-```
-
-真实媒体、真实 FFmpeg、Wails 启动和 Windows clean-install 结果必须单独标注为集成验证，不能用 fake runner 或单元测试替代。
-
-## Agent 协作
-
-Agent 分工、文件边界、交接格式和冲突处理见 [`docs/双Agent并行开发规则.md`](docs/双Agent并行开发规则.md)。主 Agent 负责冻结协议、集成、全量验证和最终提交；实现 Agent 不得擅自扩大 P0 范围。
+- 先读 `AGENTS.md` 和对应模块文档，按 `docs/开发计划.md` 的单模块边界工作。
+- 每轮只冻结/实现一个跨层协议切片；协议冻结后再分配生产者和消费者，不能在同一未协调批次内同时改变二者。
+- 新增跨层行为须有对应测试；自动化测试不得表述为 Windows/WebView2 集成验收。
+- Go 修改运行 `gofmt`、`go test ./...`、`go vet ./...` 和 `git diff --check`。
+- 新前端阶段使用文档中冻结的 Bun 命令；迁移前不删除现有 npm lockfile 或 React 前端。
+- Windows WebView2、真实服务、真实媒体、真实 FFmpeg 与 clean-install 必须由真实桌面验收并留存证据。
