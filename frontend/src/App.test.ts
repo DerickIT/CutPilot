@@ -2,16 +2,116 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, describe, expect, it } from 'vitest'
 import App from './App.svelte'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); localStorage.clear() })
+
+function manuscriptFile(text: string, name = '文稿.txt'): File {
+  const file = new File([text], name, { type: 'text/plain' })
+  Object.defineProperty(file, 'arrayBuffer', { value: async () => new TextEncoder().encode(text).buffer })
+  return file
+}
+
+async function selectManuscript(file?: File) {
+  await fireEvent.change(screen.getByLabelText('选择文稿文件'), { target: { files: file ? [file] : [] } })
+}
+
+describe('文稿文件到页面草稿', () => {
+  it('导入真实文件内容为纯文本，不启用对齐', async () => {
+    const { container } = render(App)
+    await selectManuscript(manuscriptFile('# 讲解 🙂\r\n<script>原文</script>', '讲解.md'))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /讲解文稿/ })).toHaveValue('# 讲解 🙂\n<script>原文</script>'))
+    expect(container.querySelector('script')).toBeNull()
+    expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
+  })
+  it('已有文稿时确认替换，拒绝与取消均保留原稿', async () => {
+    render(App)
+    const text = screen.getByRole('textbox', { name: /讲解文稿/ })
+    await fireEvent.input(text, { target: { value: '原文' } })
+    await selectManuscript()
+    expect(text).toHaveValue('原文')
+    await selectManuscript(manuscriptFile('新文'))
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeVisible())
+    expect(text).toHaveValue('原文')
+    await fireEvent.click(screen.getByRole('button', { name: '保留原稿' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(text).toHaveValue('原文')
+    await selectManuscript(manuscriptFile('新文'))
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeVisible())
+    await fireEvent.click(screen.getByRole('button', { name: '替换文稿' }))
+    expect(text).toHaveValue('新文')
+  })
+  it('替换确认框 Escape 取消并将焦点返回导入按钮', async () => {
+    render(App)
+    await fireEvent.input(screen.getByRole('textbox', { name: /讲解文稿/ }), { target: { value: '原文' } })
+    await selectManuscript(manuscriptFile('新文'))
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeVisible())
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByRole('button', { name: '导入文稿' })).toHaveFocus()
+    expect(screen.getByRole('textbox', { name: /讲解文稿/ })).toHaveValue('原文')
+  })
+  it('文件错误保留旧文稿', async () => {
+    render(App)
+    const text = screen.getByRole('textbox', { name: /讲解文稿/ })
+    await fireEvent.input(text, { target: { value: '原文' } })
+    await selectManuscript(manuscriptFile('   '))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('原有草稿保持不变'))
+    expect(text).toHaveValue('原文')
+  })
+  it('读取期间修改再改回也不允许旧读取结果覆盖', async () => {
+    render(App)
+    let resolve!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((done) => { resolve = done })
+    const file = new File(['text'], '文稿.txt')
+    Object.defineProperty(file, 'arrayBuffer', { value: () => pending })
+    await selectManuscript(file)
+    const text = screen.getByRole('textbox', { name: /讲解文稿/ })
+    await fireEvent.input(text, { target: { value: '临时修改' } })
+    await fireEvent.input(text, { target: { value: '' } })
+    resolve(new TextEncoder().encode('过期内容').buffer)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('读取期间文稿已修改'))
+    expect(text).toHaveValue('')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+})
+
+describe('工作台流程导航', () => {
+  it('只呈现准备素材为当前步骤，其余功能明确待接入且不可点击', () => {
+    render(App)
+    expect(screen.getByRole('navigation', { name: '创作流程' })).toBeVisible()
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('准备素材')
+    expect(screen.getAllByText('待接入')).toHaveLength(4)
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: '先加入你已经准备好的内容' })).toBeVisible()
+    expect(screen.getByText('还没有视频预览')).toBeVisible()
+    expect(screen.getByRole('button', { name: /继续下一步/ })).toBeDisabled()
+  })
+})
 
 describe('内容准备框架', () => {
+  it('主题切换保留草稿和文件选择，记住用户偏好', async () => {
+    localStorage.setItem('cutpilot.theme', 'dark')
+    render(App)
+    const text = screen.getByRole('textbox', { name: /讲解文稿/ })
+    await fireEvent.input(text, { target: { value: '切换时保留稿件' } })
+    await fireEvent.input(screen.getByLabelText('选择口播视频'), { target: { files: [new File(['test'], '已有.mp4', { type: 'video/mp4' })] } })
+    await waitFor(() => expect(screen.getByText('已有.mp4')).toBeVisible())
+    await fireEvent.click(screen.getByRole('button', { name: '切换到日间模式' }))
+    expect(document.documentElement.dataset.mode).toBe('light')
+    expect(localStorage.getItem('cutpilot.theme')).toBe('light')
+    expect(text).toHaveValue('切换时保留稿件')
+    expect(screen.getByText('已有.mp4')).toBeVisible()
+    expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
+    await fireEvent.click(screen.getByRole('button', { name: '切换到夜间模式' }))
+    expect(document.documentElement.dataset.mode).toBe('dark')
+  })
+
   it('首屏真实为空，没有视频、假图像或可调用的对齐', () => {
     const { container } = render(App)
-    expect(screen.getByRole('region', { name: '工作区空状态' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '视频预览状态' })).toBeVisible()
     expect(screen.getByLabelText('选择口播视频')).toBeInTheDocument()
     expect(container.querySelector('video, img')).toBeNull()
-    expect(screen.getByRole('button', { name: '开始对齐' })).toBeDisabled()
-    expect(screen.getByText('当前页面草稿不会自动保存')).toBeVisible()
+    expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
+    expect(screen.getByText('当前输入只保留在本页，关闭应用会丢失。')).toBeVisible()
   })
 
   it('编辑中文、多行与 emoji，字数根据实际草稿计算但不声称保存', async () => {
@@ -21,7 +121,7 @@ describe('内容准备框架', () => {
     await fireEvent.input(input, { target: { value: text } })
     expect(input).toHaveValue(text)
     expect(screen.getByText(`${Array.from(text).length} 字符`)).toBeVisible()
-    expect(screen.getByRole('button', { name: '开始对齐' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
   })
 
   it('选择真实文件对象后只展示名称，不把它当作已探测媒体或对齐结果', async () => {
@@ -32,8 +132,9 @@ describe('内容准备框架', () => {
     })
     await waitFor(() => expect(screen.getByText('本地讲解.mp4')).toBeVisible())
     expect(screen.getByText('文件已选择 · 尚未检查媒体信息')).toBeVisible()
-    expect(screen.getByRole('button', { name: '开始对齐' })).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('不会上传或开始处理')
+    expect(screen.getByText('视频尚未检查')).toBeVisible()
+    expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('尚未接通')
   })
 
   it('取消选择不清空此前的文件名或文稿', async () => {
@@ -56,6 +157,6 @@ describe('内容准备框架', () => {
     await fireEvent.input(input, { target: { files: [new File(['text'], '非法.txt', { type: 'text/plain' })] } })
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('原选择保持不变'))
     expect(screen.getByText('已有.mp4')).toBeVisible()
-    expect(screen.getByRole('button', { name: '开始对齐' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '继续下一步' })).toBeDisabled()
   })
 })
