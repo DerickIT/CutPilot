@@ -2,10 +2,20 @@
   "name": "cutpilot-workspace",
   "private": true,
   "version": "0.2.0",
-  "description": "Root JS workspace scaffolding only, no renderer installed yet",
-  "packageManager": "pnpm@10.0.0",
+  "description": "CutPilot desktop workspace",
+  "packageManager": "pnpm@9.15.9",
+  "engines": { "node": ">=22" },
   "scripts": {
-    "test": "echo Workspace packages to be installed after spikes",
+    "build": "pnpm --filter @visualhyper/core build && pnpm --filter @visualhyper/hyperframes-adapter build && pnpm --filter @visualhyper/server build && pnpm --filter @visualhyper/ui build",
+    "build:ui": "pnpm --filter @visualhyper/ui build",
+    "test": "pnpm --filter @visualhyper/core test && pnpm --filter @visualhyper/server test && pnpm --filter @visualhyper/ui test",
     "check:version": "node scripts/check-version.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.4"
   }
 }
