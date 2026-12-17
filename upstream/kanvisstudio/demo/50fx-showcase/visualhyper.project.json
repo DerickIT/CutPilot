@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "0.1",
+  "projectId": "project-kanvis-50fx-showcase-20261202",
+  "revision": 1,
+  "status": "exported",
+  "createdAt": "2026-12-02T12:00:00.000Z",
+  "updatedAt": "2026-12-05T16:19:19.899Z",
+  "metadata": {
+    "title": "Kanvis Studio · 7大类50个口播高级镜头可编辑全览",
+    "description": "默认时间线已铺满 FLAGSHIP_50，实时监视器合成口播底片 + 可编辑动效层。"
+  },
+  "source": {
+    "kind": "markdown",
+    "title": "7大类50个口播高级镜头全览"
+  },
+  "settings": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationMs": 115500,
+    "style": "knowledge-card"
+  },
+  "approvals": {
+    "coverApprovedAt": null,
+    "scriptApprovedAt": null
+  },
+  "assets": [
+    {
+      "id": "asset-avatar-clean",
+      "kind": "video",
+      "name": "康少数字人口播底片.mp4",
+      "relativePath": "media/avatar_clean.mp4",
+      "mimeType": "video/mp4",
+      "durationMs": 115500
+    }
+  ],
+  "scenes": [],
+  "captions": [],
+  "jobs": [],
+  "tracks": [],
+  "audio": [],
+  "history": [],
+  "redoStack": []
+}
