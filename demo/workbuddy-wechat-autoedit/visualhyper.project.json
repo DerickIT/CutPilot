@@ -1,0 +1,774 @@
+{
+  "schemaVersion": "0.1",
+  "projectId": "project-workbuddy-wechat-autoedit-20261215",
+  "revision": 2,
+  "status": "exported",
+  "createdAt": "2026-12-15T04:05:00.000Z",
+  "updatedAt": "2026-12-15T11:30:00.000Z",
+  "metadata": {
+    "title": "WorkBuddy 操控微信 · 多轨可编辑 AI 自动剪辑工程",
+    "description": "纯净无硬字幕口播底片 + 分段可拖拽画中画素材块 + 10 套 Kanvis 原创 SVG 动效卡片 + 99 条可编辑零错字字幕。"
+  },
+  "source": {
+    "kind": "markdown",
+    "title": "WorkBuddy 操控微信 · 多轨可编辑工程"
+  },
+  "settings": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationMs": 206040,
+    "style": "knowledge-card"
+  },
+  "approvals": {
+    "coverApprovedAt": null,
+    "scriptApprovedAt": null
+  },
+  "assets": [
+    {
+      "id": "asset-avatar-clean",
+      "kind": "video",
+      "name": "纯净数字人口播底片（无硬字幕）.mp4",
+      "relativePath": "media/workbuddy_avatar_clean.mp4",
+      "mimeType": "video/mp4",
+      "durationMs": 206040
+    },
+    {
+      "id": "asset-demo-crop",
+      "kind": "video",
+      "name": "WorkBuddy实测操控微信录屏.mp4",
+      "relativePath": "media/clean_05_demo_crop.mp4",
+      "mimeType": "video/mp4",
+      "durationMs": 7967
+    },
+    {
+      "id": "asset-img-settings",
+      "kind": "image",
+      "name": "01_WorkBuddy设置界面.png",
+      "relativePath": "media/clean_01_settings.png",
+      "mimeType": "image/png"
+    },
+    {
+      "id": "asset-img-auth",
+      "kind": "image",
+      "name": "02_桌面操控授权弹窗.png",
+      "relativePath": "media/clean_02_auth_full.png",
+      "mimeType": "image/png"
+    },
+    {
+      "id": "asset-img-exec",
+      "kind": "image",
+      "name": "03_自然语言执行日志.png",
+      "relativePath": "media/clean_03_exec.png",
+      "mimeType": "image/png"
+    },
+    {
+      "id": "asset-img-wechat",
+      "kind": "image",
+      "name": "04_微信群聊发送实测.png",
+      "relativePath": "media/clean_04_wechat_window.png",
+      "mimeType": "image/png"
+    }
+  ],
+  "scenes": [],
+  "captions": [
+    {
+      "id": "cap-001",
+      "sceneId": "scene-main",
+      "startMs": 150,
+      "endMs": 2534,
+      "text": "现在，AI已经能直接帮你操控微信了"
+    },
+    {
+      "id": "cap-002",
+      "sceneId": "scene-main",
+      "startMs": 2664,
+      "endMs": 5871,
+      "text": "点开群聊 输入文字 发送消息 转发文件"
+    },
+    {
+      "id": "cap-003",
+      "sceneId": "scene-main",
+      "startMs": 5871,
+      "endMs": 8571,
+      "text": "不用写一行代码 也不用装任何外挂"
+    },
+    {
+      "id": "cap-004",
+      "sceneId": "scene-main",
+      "startMs": 8711,
+      "endMs": 11683,
+      "text": "这就是腾讯 WorkBuddy 刚上线的电脑操控能力"
+    },
+    {
+      "id": "cap-005",
+      "sceneId": "scene-main",
+      "startMs": 11823,
+      "endMs": 13604,
+      "text": "很多人第一反应是 这样用微信"
+    },
+    {
+      "id": "cap-006",
+      "sceneId": "scene-main",
+      "startMs": 13604,
+      "endMs": 14240,
+      "text": "会不会封号"
+    },
+    {
+      "id": "cap-007",
+      "sceneId": "scene-main",
+      "startMs": 14380,
+      "endMs": 16742,
+      "text": "今天我带你跑通一遍真实的发消息流程"
+    },
+    {
+      "id": "cap-008",
+      "sceneId": "scene-main",
+      "startMs": 16742,
+      "endMs": 19659,
+      "text": "再讲清楚它和当年的外挂为什么完全不是一回事"
+    },
+    {
+      "id": "cap-009",
+      "sceneId": "scene-main",
+      "startMs": 19809,
+      "endMs": 22247,
+      "text": "觉得有用先点个收藏，咱们直接开始"
+    },
+    {
+      "id": "cap-010",
+      "sceneId": "scene-main",
+      "startMs": 22447,
+      "endMs": 23417,
+      "text": "第一步 开启电脑操控"
+    },
+    {
+      "id": "cap-011",
+      "sceneId": "scene-main",
+      "startMs": 23417,
+      "endMs": 26326,
+      "text": "先把 WorkBuddy 升级到最新的 v5.11.3 版本"
+    },
+    {
+      "id": "cap-012",
+      "sceneId": "scene-main",
+      "startMs": 26466,
+      "endMs": 27075,
+      "text": "进入设置"
+    },
+    {
+      "id": "cap-013",
+      "sceneId": "scene-main",
+      "startMs": 27075,
+      "endMs": 29661,
+      "text": "找到「智能体」里的「电脑应用操控」"
+    },
+    {
+      "id": "cap-014",
+      "sceneId": "scene-main",
+      "startMs": 29661,
+      "endMs": 30422,
+      "text": "把开关打开"
+    },
+    {
+      "id": "cap-015",
+      "sceneId": "scene-main",
+      "startMs": 30562,
+      "endMs": 32363,
+      "text": "第一次用会弹一个确认框"
+    },
+    {
+      "id": "cap-016",
+      "sceneId": "scene-main",
+      "startMs": 32363,
+      "endMs": 34492,
+      "text": "直接点「本次会话始终允许」"
+    },
+    {
+      "id": "cap-017",
+      "sceneId": "scene-main",
+      "startMs": 34632,
+      "endMs": 37721,
+      "text": "Windows 用户如果提示独立桌面暂时不可用"
+    },
+    {
+      "id": "cap-018",
+      "sceneId": "scene-main",
+      "startMs": 37721,
+      "endMs": 39600,
+      "text": "不是你操作错了 等它后台自愈"
+    },
+    {
+      "id": "cap-019",
+      "sceneId": "scene-main",
+      "startMs": 39600,
+      "endMs": 40809,
+      "text": "重新发一次任务就行"
+    },
+    {
+      "id": "cap-020",
+      "sceneId": "scene-main",
+      "startMs": 41009,
+      "endMs": 43624,
+      "text": "第二步 准备好微信 登录电脑版微信"
+    },
+    {
+      "id": "cap-021",
+      "sceneId": "scene-main",
+      "startMs": 43624,
+      "endMs": 46086,
+      "text": "窗口别最小化 让聊天列表保持可见"
+    },
+    {
+      "id": "cap-022",
+      "sceneId": "scene-main",
+      "startMs": 46086,
+      "endMs": 47932,
+      "text": "这样 AI 才找得到目标"
+    },
+    {
+      "id": "cap-023",
+      "sceneId": "scene-main",
+      "startMs": 48132,
+      "endMs": 49058,
+      "text": "第三步最关键"
+    },
+    {
+      "id": "cap-024",
+      "sceneId": "scene-main",
+      "startMs": 49058,
+      "endMs": 51065,
+      "text": "别上来就说“帮我发个消息”"
+    },
+    {
+      "id": "cap-025",
+      "sceneId": "scene-main",
+      "startMs": 51205,
+      "endMs": 53790,
+      "text": "你要把任务写成一份可以验收的清单"
+    },
+    {
+      "id": "cap-026",
+      "sceneId": "scene-main",
+      "startMs": 53790,
+      "endMs": 56537,
+      "text": "讲清楚三件事 目标 边界 异常处理"
+    },
+    {
+      "id": "cap-027",
+      "sceneId": "scene-main",
+      "startMs": 56677,
+      "endMs": 58875,
+      "text": "目标 找哪个群 发什么内容"
+    },
+    {
+      "id": "cap-028",
+      "sceneId": "scene-main",
+      "startMs": 58875,
+      "endMs": 59890,
+      "text": "发完截图确认"
+    },
+    {
+      "id": "cap-029",
+      "sceneId": "scene-main",
+      "startMs": 60030,
+      "endMs": 62263,
+      "text": "边界 只碰这一个群 不点其他会话"
+    },
+    {
+      "id": "cap-030",
+      "sceneId": "scene-main",
+      "startMs": 62263,
+      "endMs": 63100,
+      "text": "不发多余内容"
+    },
+    {
+      "id": "cap-031",
+      "sceneId": "scene-main",
+      "startMs": 63240,
+      "endMs": 65706,
+      "text": "异常处理 遇到扫码验证 账号异常"
+    },
+    {
+      "id": "cap-032",
+      "sceneId": "scene-main",
+      "startMs": 65706,
+      "endMs": 68171,
+      "text": "或者找不到群 立刻停下来如实汇报"
+    },
+    {
+      "id": "cap-033",
+      "sceneId": "scene-main",
+      "startMs": 68171,
+      "endMs": 69096,
+      "text": "不要反复乱试"
+    },
+    {
+      "id": "cap-034",
+      "sceneId": "scene-main",
+      "startMs": 69236,
+      "endMs": 70847,
+      "text": "这段指令模板我已经整理好了"
+    },
+    {
+      "id": "cap-035",
+      "sceneId": "scene-main",
+      "startMs": 70847,
+      "endMs": 71838,
+      "text": "文末告诉你怎么领"
+    },
+    {
+      "id": "cap-036",
+      "sceneId": "scene-main",
+      "startMs": 72038,
+      "endMs": 74663,
+      "text": "第四步 让它执行 指令发出去"
+    },
+    {
+      "id": "cap-037",
+      "sceneId": "scene-main",
+      "startMs": 74663,
+      "endMs": 78975,
+      "text": "它会自己切到微信 找到群聊 输入文案 点击发送"
+    },
+    {
+      "id": "cap-038",
+      "sceneId": "scene-main",
+      "startMs": 78975,
+      "endMs": 80100,
+      "text": "最后截图确认"
+    },
+    {
+      "id": "cap-039",
+      "sceneId": "scene-main",
+      "startMs": 80240,
+      "endMs": 81952,
+      "text": "每一步动作和判断都有记录"
+    },
+    {
+      "id": "cap-040",
+      "sceneId": "scene-main",
+      "startMs": 81952,
+      "endMs": 83379,
+      "text": "你只需要在最后看结果"
+    },
+    {
+      "id": "cap-041",
+      "sceneId": "scene-main",
+      "startMs": 83579,
+      "endMs": 85491,
+      "text": "第五步 人工验收 看五个点"
+    },
+    {
+      "id": "cap-042",
+      "sceneId": "scene-main",
+      "startMs": 85491,
+      "endMs": 87698,
+      "text": "群名对不对 文案有没有多字少字"
+    },
+    {
+      "id": "cap-043",
+      "sceneId": "scene-main",
+      "startMs": 87698,
+      "endMs": 89022,
+      "text": "有没有误发别的会话"
+    },
+    {
+      "id": "cap-044",
+      "sceneId": "scene-main",
+      "startMs": 89022,
+      "endMs": 90493,
+      "text": "输入框有没有残留草稿"
+    },
+    {
+      "id": "cap-045",
+      "sceneId": "scene-main",
+      "startMs": 90493,
+      "endMs": 92405,
+      "text": "聊天记录里是不是只有这一条"
+    },
+    {
+      "id": "cap-046",
+      "sceneId": "scene-main",
+      "startMs": 92655,
+      "endMs": 94590,
+      "text": "跑通之后，能用的场景就多了"
+    },
+    {
+      "id": "cap-047",
+      "sceneId": "scene-main",
+      "startMs": 94730,
+      "endMs": 96078,
+      "text": "会议纪要 日报周报"
+    },
+    {
+      "id": "cap-048",
+      "sceneId": "scene-main",
+      "startMs": 96078,
+      "endMs": 97576,
+      "text": "整理好一键发到工作群"
+    },
+    {
+      "id": "cap-049",
+      "sceneId": "scene-main",
+      "startMs": 97696,
+      "endMs": 99853,
+      "text": "AI 生成的文档 图表 截图"
+    },
+    {
+      "id": "cap-050",
+      "sceneId": "scene-main",
+      "startMs": 99853,
+      "endMs": 101394,
+      "text": "按指令转给同事或客户"
+    },
+    {
+      "id": "cap-051",
+      "sceneId": "scene-main",
+      "startMs": 101514,
+      "endMs": 103302,
+      "text": "早会 截止日 吃药提醒"
+    },
+    {
+      "id": "cap-052",
+      "sceneId": "scene-main",
+      "startMs": 103302,
+      "endMs": 105089,
+      "text": "发到自己的文件传输助手"
+    },
+    {
+      "id": "cap-053",
+      "sceneId": "scene-main",
+      "startMs": 105209,
+      "endMs": 106527,
+      "text": "群消息太多没空看"
+    },
+    {
+      "id": "cap-054",
+      "sceneId": "scene-main",
+      "startMs": 106527,
+      "endMs": 109493,
+      "text": "让它读当前屏幕上的内容 总结成三句话"
+    },
+    {
+      "id": "cap-055",
+      "sceneId": "scene-main",
+      "startMs": 109613,
+      "endMs": 111000,
+      "text": "同一条通知要发好几个群"
+    },
+    {
+      "id": "cap-056",
+      "sceneId": "scene-main",
+      "startMs": 111000,
+      "endMs": 112134,
+      "text": "每发一个你确认一次"
+    },
+    {
+      "id": "cap-057",
+      "sceneId": "scene-main",
+      "startMs": 112354,
+      "endMs": 114298,
+      "text": "那会不会封号？我们先回顾一段历史"
+    },
+    {
+      "id": "cap-058",
+      "sceneId": "scene-main",
+      "startMs": 114438,
+      "endMs": 116365,
+      "text": "当年有个工具叫 WeTool"
+    },
+    {
+      "id": "cap-059",
+      "sceneId": "scene-main",
+      "startMs": 116365,
+      "endMs": 119256,
+      "text": "能自动加好友 批量拉群 定时群发 风靡一时"
+    },
+    {
+      "id": "cap-060",
+      "sceneId": "scene-main",
+      "startMs": 119396,
+      "endMs": 121568,
+      "text": "结果2020年5月 微信一刀切"
+    },
+    {
+      "id": "cap-061",
+      "sceneId": "scene-main",
+      "startMs": 121568,
+      "endMs": 123162,
+      "text": "WeTool 永久停服"
+    },
+    {
+      "id": "cap-062",
+      "sceneId": "scene-main",
+      "startMs": 123162,
+      "endMs": 124465,
+      "text": "大量账号被限制登录"
+    },
+    {
+      "id": "cap-063",
+      "sceneId": "scene-main",
+      "startMs": 124605,
+      "endMs": 126685,
+      "text": "原因很简单 它是注入微信客户端"
+    },
+    {
+      "id": "cap-064",
+      "sceneId": "scene-main",
+      "startMs": 126685,
+      "endMs": 128904,
+      "text": "把个人号变成了批量操作的群控机器"
+    },
+    {
+      "id": "cap-065",
+      "sceneId": "scene-main",
+      "startMs": 129044,
+      "endMs": 130820,
+      "text": "而 WorkBuddy 不一样"
+    },
+    {
+      "id": "cap-066",
+      "sceneId": "scene-main",
+      "startMs": 130820,
+      "endMs": 132715,
+      "text": "它不注入进程 不读内存 不改协议"
+    },
+    {
+      "id": "cap-067",
+      "sceneId": "scene-main",
+      "startMs": 132715,
+      "endMs": 133899,
+      "text": "也不做群控和批量群发"
+    },
+    {
+      "id": "cap-068",
+      "sceneId": "scene-main",
+      "startMs": 134039,
+      "endMs": 135906,
+      "text": "它做的事很朴素 像人一样"
+    },
+    {
+      "id": "cap-069",
+      "sceneId": "scene-main",
+      "startMs": 135906,
+      "endMs": 137773,
+      "text": "在桌面上点一下 输一行字"
+    },
+    {
+      "id": "cap-070",
+      "sceneId": "scene-main",
+      "startMs": 137773,
+      "endMs": 139484,
+      "text": "而且它是腾讯自家的产品"
+    },
+    {
+      "id": "cap-071",
+      "sceneId": "scene-main",
+      "startMs": 139484,
+      "endMs": 142284,
+      "text": "敢上线这个功能 说明合规性是考虑过的"
+    },
+    {
+      "id": "cap-072",
+      "sceneId": "scene-main",
+      "startMs": 142484,
+      "endMs": 144565,
+      "text": "但工具合规 不代表怎么用都行"
+    },
+    {
+      "id": "cap-073",
+      "sceneId": "scene-main",
+      "startMs": 144565,
+      "endMs": 146052,
+      "text": "这四条红线一定要守住"
+    },
+    {
+      "id": "cap-074",
+      "sceneId": "scene-main",
+      "startMs": 146192,
+      "endMs": 149002,
+      "text": "第一 只用官方客户端和本人账号 第二"
+    },
+    {
+      "id": "cap-075",
+      "sceneId": "scene-main",
+      "startMs": 149002,
+      "endMs": 151187,
+      "text": "每条消息人工确认 不搞全自动"
+    },
+    {
+      "id": "cap-076",
+      "sceneId": "scene-main",
+      "startMs": 151327,
+      "endMs": 156114,
+      "text": "第三 不批量 不营销 不加陌生人 不抢红包 第四 不破解 不注入"
+    },
+    {
+      "id": "cap-077",
+      "sceneId": "scene-main",
+      "startMs": 156114,
+      "endMs": 156862,
+      "text": "不绕验证码"
+    },
+    {
+      "id": "cap-078",
+      "sceneId": "scene-main",
+      "startMs": 157002,
+      "endMs": 159406,
+      "text": "守住这四条 风险就降到最低 越过去"
+    },
+    {
+      "id": "cap-079",
+      "sceneId": "scene-main",
+      "startMs": 159406,
+      "endMs": 161245,
+      "text": "它就是下一个 WeTool"
+    },
+    {
+      "id": "cap-080",
+      "sceneId": "scene-main",
+      "startMs": 161495,
+      "endMs": 162751,
+      "text": "最后聊点教程之外的"
+    },
+    {
+      "id": "cap-081",
+      "sceneId": "scene-main",
+      "startMs": 162891,
+      "endMs": 163864,
+      "text": "AI 操控微信"
+    },
+    {
+      "id": "cap-082",
+      "sceneId": "scene-main",
+      "startMs": 163864,
+      "endMs": 165671,
+      "text": "最有价值的从来不是替你聊天"
+    },
+    {
+      "id": "cap-083",
+      "sceneId": "scene-main",
+      "startMs": 165671,
+      "endMs": 169285,
+      "text": "聊天带着人的情绪和分寸 交给机器 我不放心 也没必要"
+    },
+    {
+      "id": "cap-084",
+      "sceneId": "scene-main",
+      "startMs": 169435,
+      "endMs": 171736,
+      "text": "它真正拿走的 是那些重复 机械"
+    },
+    {
+      "id": "cap-085",
+      "sceneId": "scene-main",
+      "startMs": 171736,
+      "endMs": 172963,
+      "text": "又不得不做的小事"
+    },
+    {
+      "id": "cap-086",
+      "sceneId": "scene-main",
+      "startMs": 173103,
+      "endMs": 177783,
+      "text": "你正在写方案 突然要发个通知 切微信 找群 复制 粘贴 再切回来"
+    },
+    {
+      "id": "cap-087",
+      "sceneId": "scene-main",
+      "startMs": 177783,
+      "endMs": 179537,
+      "text": "真正被消耗的不是那十几秒"
+    },
+    {
+      "id": "cap-088",
+      "sceneId": "scene-main",
+      "startMs": 179537,
+      "endMs": 181146,
+      "text": "而是注意力被打断的成本"
+    },
+    {
+      "id": "cap-089",
+      "sceneId": "scene-main",
+      "startMs": 181296,
+      "endMs": 183058,
+      "text": "AI 正在从聊天窗口里的答案"
+    },
+    {
+      "id": "cap-090",
+      "sceneId": "scene-main",
+      "startMs": 183058,
+      "endMs": 184317,
+      "text": "变成你电脑上的一只手"
+    },
+    {
+      "id": "cap-091",
+      "sceneId": "scene-main",
+      "startMs": 184457,
+      "endMs": 187253,
+      "text": "机器负责动手 人负责拍板 这个分工"
+    },
+    {
+      "id": "cap-092",
+      "sceneId": "scene-main",
+      "startMs": 187253,
+      "endMs": 189226,
+      "text": "比全自动更现实 也更安全"
+    },
+    {
+      "id": "cap-093",
+      "sceneId": "scene-main",
+      "startMs": 189376,
+      "endMs": 192840,
+      "text": "今天看起来是教程 明天就是基础设施 别神化它"
+    },
+    {
+      "id": "cap-094",
+      "sceneId": "scene-main",
+      "startMs": 192840,
+      "endMs": 195989,
+      "text": "也别否定它 把确认权留在自己手里 就够了"
+    },
+    {
+      "id": "cap-095",
+      "sceneId": "scene-main",
+      "startMs": 196239,
+      "endMs": 200053,
+      "text": "这套 WorkBuddy 操控微信的指令模板和四条红线清单"
+    },
+    {
+      "id": "cap-096",
+      "sceneId": "scene-main",
+      "startMs": 200053,
+      "endMs": 202026,
+      "text": "我都整理好了 评论区留言工作流"
+    },
+    {
+      "id": "cap-097",
+      "sceneId": "scene-main",
+      "startMs": 202026,
+      "endMs": 202815,
+      "text": "看到直接发你"
+    },
+    {
+      "id": "cap-098",
+      "sceneId": "scene-main",
+      "startMs": 202965,
+      "endMs": 203389,
+      "text": "关注我"
+    },
+    {
+      "id": "cap-099",
+      "sceneId": "scene-main",
+      "startMs": 203389,
+      "endMs": 205792,
+      "text": "持续分享可落地的 AI 实操工作流"
+    }
+  ],
+  "jobs": [],
+  "tracks": [],
+  "audio": [],
+  "history": [],
+  "redoStack": []
+}

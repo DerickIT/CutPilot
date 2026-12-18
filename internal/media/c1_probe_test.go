@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestProbeForAssetAcceptsSingleMediaKindAndRejectsWrongStream(t *testing.T) {
+	fixtures := []struct {
+		name, kind, output string
+		wantError          bool
+	}{
+		{"video-only", "video", `{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":1280,"height":720}],"format":{"duration":"2.0","format_name":"mp4"}}`, false},
+		{"audio-only", "audio", `{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"2.0","format_name":"mp3"}}`, false},
+		{"audio-as-video", "video", `{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"2.0","format_name":"mp4"}}`, true},
+		{"video-as-audio", "audio", `{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":1,"height":1}],"format":{"duration":"2.0","format_name":"mp4"}}`, true},
+	}
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
+				return ProcessResult{Stdout: []byte(fixture.output)}, nil
+			}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.ProbeForAsset(context.Background(), ProbeRequest{MediaPath: "asset"}, fixture.kind)
+			if (err != nil) != fixture.wantError {
+				t.Fatalf("ProbeForAsset error = %v, want error %v", err, fixture.wantError)
+			}
+		})
+	}
+}
+
 func TestProbeBasicDoesNotRequireDetailedTimingMetadata(t *testing.T) {
 	service, err := NewProbeService(ProbeConfig{ExecutablePath: "ffprobe", Runner: fakeRunner{run: func(context.Context, string, []string) (ProcessResult, error) {
 		return ProcessResult{Stdout: []byte(`{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":1280,"height":720},{"index":1,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"2.0","format_name":"mp4"}}`)}, nil
