@@ -2,7 +2,7 @@ package kanvis
 
 import "net/http"
 
-// These routes intentionally fail closed until equivalent Go services exist.
+// These routes fail closed until their Go desktop services are implemented.
 func (s *Server) emptyArtifact(w http.ResponseWriter, _ *http.Request) {
 	unavailable(w)
 }
@@ -22,6 +22,6 @@ func (s *Server) emptyAIConfig(w http.ResponseWriter, _ *http.Request) {
 func unavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotImplemented, map[string]any{
 		"code":  "GO_BACKEND_SLICE_PENDING",
-		"error": "该功能尚未接入 Go 后端。",
+		"error": "此功能尚未接入 Go 桌面客户端。",
 	})
 }

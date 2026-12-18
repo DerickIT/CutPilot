@@ -45,19 +45,19 @@ func (s *Server) applyOperations(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var input projectEdit
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.Operations) == 0 || len(input.Operations) > 100 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "INVALID_REQUEST", "error": "invalid project edit request"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "INVALID_REQUEST", "error": "编辑请求无效。"})
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	revision, ok := numericRevision(s.project["revision"])
 	if !ok || revision != input.BaseRevision {
-		writeJSON(w, http.StatusConflict, map[string]any{"code": "REVISION_CONFLICT", "error": "project revision changed"})
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "REVISION_CONFLICT", "error": "工程已被其他操作修改，请刷新后重试。"})
 		return
 	}
 	project, err := applyProjectEdit(s.project, input)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "INVALID_OPERATION", "error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "INVALID_OPERATION", "error": "编辑内容无效或当前 Go 客户端尚不支持该操作。"})
 		return
 	}
 	data, err := json.Marshal(project)
@@ -66,7 +66,7 @@ func (s *Server) applyOperations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := atomicWriteFile(s.projectDir, "visualhyper.project.json", data); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": "SAVE_FAILED", "error": "project save failed"})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": "SAVE_FAILED", "error": "保存工程失败，原文件未被替换。"})
 		return
 	}
 	s.project = project
