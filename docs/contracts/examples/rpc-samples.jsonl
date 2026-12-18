@@ -1,0 +1,3 @@
+{"v":1,"kind":"request","id":"go-1","method":"agent.start","params":{"run_id":"run_sample","project_id":"prj_sample","instruction":"添加章节标题","model_profile_id":"primary"}}
+{"v":1,"kind":"response","id":"go-1","ok":true,"result":{"accepted":true}}
+{"v":1,"kind":"event","event":"agent.tool.started","run_id":"run_sample","payload":{"tool":"templates.list"}}

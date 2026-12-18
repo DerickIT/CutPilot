@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Builtin Template Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "runtime",
+    "version",
+    "composition_id",
+    "description",
+    "props_schema_ref"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "runtime": {
+      "const": "remotion"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "composition_id": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "props_schema_ref": {
+      "type": "string"
+    },
+    "output": {
+      "type": "object"
+    },
+    "assets": {
+      "type": "array"
+    }
+  }
+}

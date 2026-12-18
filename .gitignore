@@ -1,0 +1,29 @@
+# runtime/build
+bin/
+dist/
+node_modules/
+frontend/node_modules/
+worker/node_modules/
+*.exe
+*.dll
+*.mp4
+*.mov
+*.wav
+*.flac
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+*.partial*
+*.log
+.env
+.env.*
+!.env.example
+# sensitive/runtime
+secrets/
+userdata/
+evidence/
+output/
+cache/
+# do not ignore source docs

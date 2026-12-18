@@ -1,0 +1,13 @@
+{
+  "id": "chapter-title@1",
+  "runtime": "remotion",
+  "version": 1,
+  "composition_id": "ChapterTitle",
+  "description": "章节标题透明动画",
+  "props_schema_ref": "../../edit-plan.schema.json",
+  "output": {
+    "alpha": true,
+    "audio": false
+  },
+  "assets": []
+}

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "project_id": "prj_sample",
+  "base_revision": 0,
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "scenes": [
+    {
+      "id": "scene_intro",
+      "template_id": "chapter-title@1",
+      "start_ms": 2000,
+      "duration_ms": 2500,
+      "props": {
+        "title": "好运是如何产生的"
+      }
+    }
+  ],
+  "captions": {
+    "enabled": true,
+    "style_id": "basic-ass"
+  },
+  "audio": {
+    "preserve_original": true,
+    "bgm_asset_id": null
+  }
+}

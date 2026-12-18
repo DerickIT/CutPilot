@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cutpilot.local/schemas/edit-plan-v1.json",
+  "title": "CutPilot EditPlan v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "base_revision",
+    "output",
+    "scenes",
+    "captions",
+    "audio"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base_revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "fps"
+      ],
+      "properties": {
+        "width": {
+          "enum": [
+            1080,
+            1920
+          ]
+        },
+        "height": {
+          "enum": [
+            1080,
+            1920
+          ]
+        },
+        "fps": {
+          "const": 30
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "template_id",
+          "start_ms",
+          "duration_ms",
+          "props"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^scene_[a-zA-Z0-9_-]+$"
+          },
+          "template_id": {
+            "enum": [
+              "chapter-title@1",
+              "keyword-highlight@1"
+            ]
+          },
+          "start_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 300,
+            "maximum": 15000
+          },
+          "props": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              }
+            }
+          }
+        }
+      }
+    },
+    "captions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "style_id"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "style_id": {
+          "const": "basic-ass"
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preserve_original",
+        "bgm_asset_id"
+      ],
+      "properties": {
+        "preserve_original": {
+          "const": true
+        },
+        "bgm_asset_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

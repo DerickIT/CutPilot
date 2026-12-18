@@ -1,0 +1,191 @@
+{
+  "package": "CutPilot Alpha Specification v0.4",
+  "created_at": "2026-12-18",
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "44328f72964497e18516e04f1c19e259f084b3122e7532978e528139d65855e1",
+      "bytes": 299
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "5220d84578d94e6a233de6f4b9e6bfee3fd48fe4d1ab6708e4e9d6ef1f3c7e25",
+      "bytes": 3840
+    },
+    {
+      "path": "CLAUDE.md",
+      "sha256": "cb3c0756220266f7c8c40225edc1e8f9de21a1f78dc883468b9ecd1ea0b36d33",
+      "bytes": 674
+    },
+    {
+      "path": "NEXT-STEPS.md",
+      "sha256": "b6518bfe20f5e5b741bd98ef789927c4898e168e0d734080a19478d0534ab71f",
+      "bytes": 1257
+    },
+    {
+      "path": "QA_AGENTS.md",
+      "sha256": "02a5eca97ce7e58ead3e513565b1580fc4f54fe0640fb6e6512e99a7765b7007",
+      "bytes": 1627
+    },
+    {
+      "path": "README.md",
+      "sha256": "4628dae852a42a2cd3a3cd0fe3648fb045a3e81945c068ed088a11212c500aea",
+      "bytes": 2933
+    },
+    {
+      "path": "assets/README.md",
+      "sha256": "3e8ebfbc7a58d1ab8f1e7fbcf8f7072d2d74557eee6c2b38c2a54815ceeb10b7",
+      "bytes": 497
+    },
+    {
+      "path": "docs/01-PRD.md",
+      "sha256": "e400d38d3647ae38bd1a63b8478d575c39dfbf410bbab157c0e738630886c354",
+      "bytes": 5363
+    },
+    {
+      "path": "docs/02-UX-PAGES.md",
+      "sha256": "beafb6d466b6a820049871ca2045b31061127161a3af3c13f983c1fe8c82e210",
+      "bytes": 6512
+    },
+    {
+      "path": "docs/03-ARCHITECTURE.md",
+      "sha256": "e5548852c35d7cf9098c7810b305078c9e659b484c10ca3569952fc02c46807a",
+      "bytes": 3837
+    },
+    {
+      "path": "docs/04-CONTRACTS.md",
+      "sha256": "f4d41112509a3a3ef7882bd181431e0c9c7a1d4da17c39903d441821c0cfd097",
+      "bytes": 4610
+    },
+    {
+      "path": "docs/05-WORKFLOW-RECOVERY.md",
+      "sha256": "33895fc04e83292e97ab223ce73df350d900eab8ddc351858b6366c469826804",
+      "bytes": 4646
+    },
+    {
+      "path": "docs/06-AI-AGENT.md",
+      "sha256": "5418e9fdf4f2411d888a4fe1d95957caafd03cf88e2de3f383fc1b01d108433e",
+      "bytes": 4466
+    },
+    {
+      "path": "docs/07-MEDIA-PIPELINE.md",
+      "sha256": "3d5108cf7a48d4038959ffd010bbf752613a80e9785cf6491d98a5a620167ab8",
+      "bytes": 3620
+    },
+    {
+      "path": "docs/08-WINDOWS-PACKAGING.md",
+      "sha256": "680ca56f5b2edbb42cc97f9e3dbba3b865aa1525742c59266bf7752743b7661e",
+      "bytes": 3691
+    },
+    {
+      "path": "docs/09-ACCEPTANCE.md",
+      "sha256": "dbc2bc6cf318107de4e7db185b50e4abf7e92f604d23a049305fd56a0ae19f81",
+      "bytes": 3637
+    },
+    {
+      "path": "docs/10-TWO-DAY-PLAN.md",
+      "sha256": "c0c6ff54c00b112ba8b70f941d1e2de50040be8b85e14e632cb476f5d3eb84e2",
+      "bytes": 2590
+    },
+    {
+      "path": "docs/11-DEV-REVIEW-PROTOCOL.md",
+      "sha256": "9907cf6db7c46a640d0b6550413720eece50279413141c1e90647429005054fd",
+      "bytes": 1972
+    },
+    {
+      "path": "docs/12-SOURCES.md",
+      "sha256": "c47f148a2eb3e78a3b5b51a5599cf536c2a8e3c637826c04b8310d13baba3605",
+      "bytes": 1507
+    },
+    {
+      "path": "docs/13-DECISIONS.md",
+      "sha256": "144a44daa00db2e9425cf57dfdb2079bdb362bc7ef201ef780de5eacc7a152f5",
+      "bytes": 1227
+    },
+    {
+      "path": "docs/14-QUALITY-OBSERVABILITY.md",
+      "sha256": "cad491df0adbc1627e8227a6274fc2bc5444a7cf0094b5b7ce196b3b176a5a25",
+      "bytes": 1560
+    },
+    {
+      "path": "docs/15-SECURITY-PRIVACY.md",
+      "sha256": "1c1f8376ba4baf7def4ee764cbffad31ae29eed68e9877b963ca26a9fdf3f0af",
+      "bytes": 1733
+    },
+    {
+      "path": "docs/16-REPO-STRUCTURE.md",
+      "sha256": "f233700fbdba36d0201289143a610b118563eb7a28277a2a56c30e342c413cf7",
+      "bytes": 5520
+    },
+    {
+      "path": "docs/contracts/edit-plan.schema.json",
+      "sha256": "00eca3de43b435c4193c203a2206e089e621e42d3ecc6aad52bf43970510de2a",
+      "bytes": 2833
+    },
+    {
+      "path": "docs/contracts/examples/edit-plan.valid.json",
+      "sha256": "53c09080725b721b5c50439d4a7d6aa9b61e7a7f1be7c5a96ca898d0cb129cc1",
+      "bytes": 512
+    },
+    {
+      "path": "docs/contracts/examples/rpc-samples.jsonl",
+      "sha256": "fa456509822c04b2ebe85d8fc799c1451ab2da7fc4e357099f4c0932fde6bb5a",
+      "bytes": 368
+    },
+    {
+      "path": "docs/contracts/examples/template-manifest.json",
+      "sha256": "0858d5e850f0f5d12c8233306f350ab1afc63e7a81286e2be99b733ae8f9de31",
+      "bytes": 278
+    },
+    {
+      "path": "docs/contracts/rpc-envelope.schema.json",
+      "sha256": "9bd4518db2525fb7be6f7dd8605ceb4b52b8b97c43f70dc66c6d65237aaf7b7b",
+      "bytes": 2011
+    },
+    {
+      "path": "docs/contracts/template-manifest.schema.json",
+      "sha256": "a8a54c002131669095424ee25ddcda3777328d9f2c01cfcd42aa4d67c098cf9f",
+      "bytes": 719
+    },
+    {
+      "path": "docs/contracts/transcript.schema.json",
+      "sha256": "a43cd82de8d1b4ca3208a1614ec59c05fdc30f5251daad9f4b0bfade93f3b854",
+      "bytes": 1069
+    },
+    {
+      "path": "handoff/DEV-HANDOFF.md",
+      "sha256": "21503d65813129b42b4490a666ed978b1a436894570e72806fe9c636340e0956",
+      "bytes": 525
+    },
+    {
+      "path": "handoff/QA-ISSUE-TEMPLATE.md",
+      "sha256": "5c1b91b1ba09d7697d3ed45a1177e7c85acc44ca29ea3adad7f3bf1441d4979f",
+      "bytes": 337
+    },
+    {
+      "path": "handoff/QA-REPORT-TEMPLATE.md",
+      "sha256": "de7c8c1b4aa533a7d155718fa337b4b8fc4385e1c163e20ff2bb47cef8a6b3d4",
+      "bytes": 801
+    },
+    {
+      "path": "prompts/DEVELOPER.md",
+      "sha256": "db5a0e521e1066e8deeaf04d26466174addd3273c4ae3a69c3e730bcf0b3f7f1",
+      "bytes": 1310
+    },
+    {
+      "path": "prompts/QA.md",
+      "sha256": "64a6c1ed44d2c5a759e2ed292e50aabeb8f1a1a71859778f5906186c47992cd8",
+      "bytes": 936
+    },
+    {
+      "path": "scripts/inspect-windows.ps1",
+      "sha256": "050fb12887a8bac01340d08f2f8cef29490a76c3fe051c04e642cecb37a9dda1",
+      "bytes": 2163
+    },
+    {
+      "path": "scripts/validate-spec.py",
+      "sha256": "b987d7b256c8f520e74d36d632b937df1cbc83cea093b1b3c26d72bb7662b51f",
+      "bytes": 637
+    }
+  ]
+}
