@@ -159,6 +159,33 @@ func (s *ProbeService) ProbeBasic(ctx context.Context, req ProbeRequest) (ProbeR
 	return result, nil
 }
 
+// ProbeForAsset validates metadata for one imported asset kind. Unlike the
+// recording-alignment probe, video-only and audio-only assets are both valid.
+func (s *ProbeService) ProbeForAsset(ctx context.Context, req ProbeRequest, kind string) (ProbeResult, error) {
+	result, err := s.probe(ctx, req, false)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	if result.DurationUS <= 0 || result.Format.FormatName == "" {
+		return ProbeResult{}, &ProbeError{Code: ErrorInvalidOutput, Err: fmt.Errorf("%w: duration and format are required", ErrInvalidOutput), Stderr: result.Stderr, Truncated: result.StderrTruncated}
+	}
+	found := false
+	for _, stream := range result.Streams {
+		switch kind {
+		case "video":
+			found = found || (stream.CodecType == "video" && stream.CodecName != "" && stream.Width > 0 && stream.Height > 0)
+		case "audio":
+			found = found || (stream.CodecType == "audio" && stream.CodecName != "")
+		default:
+			return ProbeResult{}, invalidInput("unsupported asset kind")
+		}
+	}
+	if !found {
+		return ProbeResult{}, &ProbeError{Code: ErrorInvalidOutput, Err: fmt.Errorf("%w: required %s stream is missing", ErrInvalidOutput, kind), Stderr: result.Stderr, Truncated: result.StderrTruncated}
+	}
+	return result, nil
+}
+
 func (s *ProbeService) probe(ctx context.Context, req ProbeRequest, includePackets bool) (ProbeResult, error) {
 	if ctx == nil {
 		ctx = context.Background()

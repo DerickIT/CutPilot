@@ -12,8 +12,11 @@ tasks:
     summary: Builds the Windows application
     deps:
       - task: common:go:mod:tidy
-      - task: common:build:frontend
     cmds:
+      - pnpm --filter @visualhyper/core build && pnpm --filter @visualhyper/hyperframes-adapter build && pnpm --filter @visualhyper/server build
+      - pnpm --filter @visualhyper/ui exec vite build
+      - pnpm exec vite build --config desktop-bridge/vite.config.ts
+      - pnpm build:desktop-runtime
       - task: generate:syso
       - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"
       - powershell Remove-item *.syso
