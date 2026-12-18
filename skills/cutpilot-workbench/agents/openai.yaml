@@ -1,4 +1,0 @@
-interface:
-  display_name: "CutPilot 视频工作台"
-  short_description: "在 Codex 内置浏览器中打开本地视频工作台"
-  default_prompt: "使用 $cutpilot-workbench 打开当前本地工程的视频工作台。"
