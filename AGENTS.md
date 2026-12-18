@@ -1,111 +1,79 @@
-# CutPilot Agent 协作与交付规范
+# Kanvis Studio development guidance
 
-## 必读入口
+## Open-source-first implementation
 
-1. `CLAUDE.md`
-2. `docs/产品定义.md` 与 `docs/用户流程.md`
-3. 与本任务对应的模块设计和协议文档
-4. `docs/开发计划.md` 当前阶段及依赖
-5. 相关代码、测试和 git 工作树
+- This is a mandatory gate for every feature, refactor, infrastructure change, and substantial bug fix. Do not begin implementation until the open-source review below is complete.
+- Before implementing a feature, audit maintained open-source projects and libraries that already solve the same problem or expose a suitable extension point.
+- Prefer adopting a dependency, wrapping an upstream API, or composing proven components over reimplementing equivalent behavior locally.
+- Evaluate candidates for license compatibility, maintenance activity, security history, runtime and bundle cost, API fit, and long-term replaceability.
+- Preserve all required attribution, copyright notices, and license files when third-party work is adopted.
+- Do not copy code with an unclear license, or incorporate GPL/AGPL code into this project, without explicit approval and a license-compliance review.
+- Record important adopted and rejected alternatives, with reasons, in an ADR or the feature's implementation notes.
+- Write custom code only when no suitable maintained implementation meets the requirements. Document the specific capability, integration, or quality gap that requires custom work.
+- Keep integrations adapter-based. HyperFrames remains the primary native engine, and adapters should preserve each engine's native project artifacts instead of performing lossy rewrites whenever possible.
 
-旧文档只用于理解历史兼容性，不得覆盖新版产品定义。每项任务标记 `docs/开发计划.md` 中的阶段和模块 ID。
+### Required workflow for every development task
 
-## 目标产品
+1. Define the capability and constraints before searching for implementations.
+2. Search for maintained open-source projects, standards, libraries, and extension points that address the capability.
+3. Shortlist the strongest candidates and compare license, maintenance, security, API fit, performance, bundle/runtime cost, platform support, and replaceability.
+4. Choose one of these outcomes explicitly:
+   - adopt an existing dependency;
+   - wrap an upstream API behind a Kanvis adapter;
+   - compose existing primitives;
+   - implement custom code because documented gaps make the alternatives unsuitable.
+5. Record the adopted and rejected options, links, versions, licenses, and decision reasons in an ADR or the feature implementation notes before merging.
+6. Preserve attribution and license notices, pin intentional versions, and add tests around the integration boundary.
 
-文稿 + 本地口播视频 → 外部语音转写/强制对齐（先取得授权）→ 用户审核 → 本地规则模板生成讲解视觉 → 真实预览 → H.264/AAC MP4 导出。
+### Enforcement
 
-界面不应变成专业剪辑器。没有用户资产时不显示 fixture。外部对齐、视觉计划、preview/export 均必须是真实接线能力，不得用 mock 宣称完成。
+- Plans and implementation summaries must include an `Open-source review` section, even when the conclusion is that no suitable project exists.
+- Pull requests must identify any new dependency, its license, its purpose, and the adapter or replacement boundary.
+- Do not copy source code from examples, repositories, blog posts, or generated snippets unless its license and attribution requirements are known and satisfied.
+- Do not introduce GPL, AGPL, SSPL, Commons Clause, or other source-available/restrictive dependencies without explicit approval and a documented license review.
+- Prefer small, replaceable integrations over framework-wide coupling. Business logic and project data contracts must not depend directly on one vendor's proprietary schema when an adapter boundary is practical.
+- If the open-source review is missing, stop implementation and complete it first.
 
-## 协作角色与目录所有权
+## 开源安全与隐私红线
 
-下列角色是可选任务分工，不要求同时启动多个 Agent。仅对互不冲突、输入协议已冻结的任务分配协作；未明确分配时由主 Agent 单线程推进。
+> 适用于本仓库的所有提交、Release、Issue、PR、示例文件、截图、日志和构建产物。未完成检查,不得推送或公开发布。
 
-### 产品/协议负责人（主 Agent）
+### 1. 密钥与凭据禁止入库
+- API Key、Access Token、Cookie、Session、密码、私钥、签名 URL、OAuth 凭据、云服务配置、真实供应商账号信息不得进入仓库。
+- 凭据必须通过运行时环境变量(`process.env.*`)读取,不得硬编码。
+- `.env` 文件禁止入库(已由 `.gitignore` 排除);仅 `.env.example` 可提交,且不得含真实值。
 
-- 在用户已确认的产品范围内负责方案收敛、跨模块协议冻结、`README.md`、`CLAUDE.md`、`AGENTS.md`、`docs/`、根配置和最终集成。
-- 负责决定阶段依赖与可并行切片；确保协议先冻结，再并行实现。
+### 2. 本机与身份信息禁止泄露
+- 电脑用户名、设备名、本机绝对路径(`C:\Users\...`、`E:\...`)、浏览器资料、手机号、身份证、私人邮箱、微信号不得进入源码、注释、文档或配置。
+- 确需对外展示的商务二维码或公开联系方式,必须由用户明确批准。
+- 文档中引用路径时使用相对路径或占位符(如 `<project-root>`、`~/.codex/`)。
 
-### 前端 Agent
+### 3. 客户与生物特征资料禁止公开
+- 客户素材、聊天记录、后台截图、订单与店铺信息、语音、肖像、数字人源文件、项目日志和数据库不得作为示例、fixture 或文档提交。
+- 测试 fixture 必须是合成数据,不得包含真实客户数据。
 
-- 所有权：`frontend/`，但不得改 Go wire contract、后端 binding 生产端或根产品协议。
-- 负责 Bun/Svelte 迁移、Skeleton UI 兼容性、可访问交互和前端测试。
-- 不得将 Go bindings 手工修改作为长期方案；如调用形状变化，提交 binding 生成需求给主 Agent。
+### 4. 第三方权益保护
+- 引用第三方代码必须保留原作者版权声明和许可证文本,并在 `THIRD_PARTY_NOTICES.md` 中登记。
+- 不得复制许可证不明确、或 GPL/AGPL/SSPL/Commons Clause 等限制性许可证的代码(与上方 open-source-first 规则一致)。
+- 不得在产品名、派生物、营销材料中冒用他人注册商标;`Kanvis` 名称和 logo 是商标,他人未经许可不得在产品名或派生物中使用。
+- 商标、品牌名引用仅用于如实陈述兼容性(如"兼容 Codex"),不得暗示官方背书。
 
-### 项目与领域 Agent
+### 5. Kanvis 版权与商标
+- 所有新增的关键源码文件(`.mjs`、`.ts`、`.tsx`)必须在文件头部保留版权声明:`Kanvis Video Copyright (c) 2026 Kanvis Chen MIT License - https://opensource.org/licenses/MIT`
+- `package.json` 在开源分发版本中不得包含 `"private": true`。
+- 根目录必须维护 `THIRD_PARTY_NOTICES.md`,列出所有依赖及其许可证和版权归属。
 
-- 所有权：`internal/domain/`、`internal/store/` 及相应测试。
-- 负责 Manuscript、Project、Paragraph、Alignment、VisualPlan 的 canonical state 和迁移。
+### 6. 生成物与缓存
+- `dist/`、`release/`、`.visualhyper/`、`*.tsbuildinfo`、Source Map、日志、缓存、崩溃报告不得入库(已由 `.gitignore` 排除)。
+- 副本目录 `visualhyper-codex-panel/` 含本机路径和商业文档,禁止入库(已由 `.gitignore` 排除)。
+- ts-rs 等工具生成的代码(`packages/codex-client/src/generated/`)不入库,保留生成器配置和源定义即可。
 
-### 媒体/对齐 Agent
+### 7. AI 推送门禁
+- AI 在执行 `git push`、创建公开仓库或发布 Release 前,必须报告扫描范围、结果和残余风险。
+- 发现未解决的高风险问题(凭据泄露、本机路径、客户资料、限制性许可证代码)时,禁止推送。
+- 私有仓库备份同样适用本红线;后续若转为公开仓库,必须重新执行完整扫描。
 
-- 所有权：`internal/media/`、`internal/alignment/`（建立后）及其测试；只实现已冻结的 provider-neutral 接口。
-- 负责本地探测、音频提取、供应方 adapter、凭据引用、上传授权和对齐结果校验。
-- 供应方选型和适配协议由主 Agent 冻结；主 Agent 的批准不能替代用户对外部上传和计费请求的明确授权。未经用户授权不得发送真实用户媒体。
-
-### 视觉模板 Agent
-
-- 所有权：`internal/visual/`（建立后）、`templates/` 中明确分配的模板资源及测试。
-- 只实现声明式、确定性、版本化规则模板；不编写任意代码执行器，不改 render protocol。
-
-### 渲染/导出 Agent
-
-- 所有权：`internal/render/`、`internal/jobs/` 及相应测试；协议变更需先由主 Agent 冻结。
-- 负责 render plan 真正包含讲解视觉、FFmpeg argv、预览/导出一致、取消/重试和 artifact current。
-
-### 集成验收 Agent
-
-- 默认只读验证；按授权可维护 `docs/verification/` 中的脱敏记录。
-- 不与实现 Agent 同时改产品、协议或实现文件；不把 fixture/CI 结果当真实桌面验收。
-
-### 共享边界
-
-- `internal/app/`、`main.go`、`frontend/bindings/`、`go.mod`、`Taskfile.yml`、lockfiles、根文档均是集成文件，由主 Agent 修改；如需变更必须提交接口提案或变更清单。
-- 不同 Agent 不得同时写同一文件。每项并行工作必须给出允许路径、禁止路径、输入协议版本和交接格式。
-
-## 协议与迭代规则
-
-面向用户、开发者和 Agent 的文档统一使用简体中文；代码注释可使用英文，协议字段名和错误码保持英文。
-
-1. 当前先完成文档与技术 spike，不并行开发尚未冻结的 domain/wire 协议。
-2. 每个模块依次经过：目标/不做事项 → API 与数据结构 → 错误和取消语义 → 示例 → 验收条款 → 主 Agent 冻结。
-3. 冻结后按文件所有权并行实现；跨层消费方不得自行猜测契约。
-4. 每次交付只包含一个模块或紧密耦合的垂直切片，集成后运行相关测试，再进入下一阶段。
-5. 后端接口改变时重新生成 Wails bindings；不长期手工维护生成结果。
-6. 每个 Agent 完成后按以下格式汇报：
-
-```text
-阶段/模块：
-修改文件：
-冻结协议版本：
-行为变化：
-测试命令及真实结果：
-桌面集成是否验证：
-已知限制：
-交接依赖：
-```
-
-## 安全、隐私和数据保护
-
-- 外部对齐仅传输经用户明确授权的必要音频与文稿；默认不上传源视频。不得在未授权下调用外部服务或使用真实个人媒体测试。
-- API 密钥由 Go 后端从 Windows 凭据管理器或受限本地配置读取；不得由 UI 读取、不得进入 SQLite 项目状态、日志、崩溃报告或测试快照。
-- 请求超时、有限重试、429 backoff、用户取消及供应方错误按冻结协议实现；不得自动无限重试。
-- 外部结果严格校验时间戳单调性、范围、置信度、项目版本和响应大小；拒绝不合法结果，不改变已提交项目。
-- FFmpeg 使用直接参数数组，不经 shell；外部模型不能输出执行命令、路径、脚本、HTML、CSS、filtergraph 或任意模板代码。
-- 限制下载与生成资源大小、路径和类型；禁止路径穿越、任意远程资源嵌入和未经许可资源。
-- 不提交 `.env`、凭据、媒体、导出、数据库、用户项目、临时构建产物。
-- 删除文件、覆盖用户数据或修改持久状态前，必须先检查目标并确保操作在本轮授权内。
-
-## 测试和验收
-
-- 单元/集成测试必须使用明确标注的 fixture 和 fake provider；不得把这些结果报告为真实供应方能力。
-- 对齐测试应验证授权前不发请求、请求仅含允许数据、结果校验、超时、429、取消和重试上限。
-- 视觉测试应验证输入相同、模板版本相同时输出稳定；无证据内容不得被扩写为事实。
-- 渲染测试应验证视觉进入 render plan，preview 与 export 使用相同 plan；FFmpeg argv 不可被模型输出注入。
-- Windows 验收至少覆盖干净项目空状态、Unicode 路径、文稿输入、授权提示、真实对齐或真实 provider 测试账户、视觉预览/导出一致、取消/失败/重试、重开和源媒体缺失。
-- 所有失败都记录阶段、错误码、复现步骤和环境；不得用“构建成功”代替用户流程验证。
-
-## Git 与外部操作
-
-- 不自动 commit、push、merge、发布或创建外部工单；只有当前用户明确要求时执行。
-- 用户明确要求 commit 时，只提交本任务应有的文件，先检查 `git diff` 和状态，避免带入其他工作树改动；commit message 以中文或英文准确说明范围。
-- 不提交媒体、导出、密钥、本地数据库和本机配置。
+### 8. 发布前双重扫描
+- 先扫描当前待提交文件和二进制元数据,再扫描完整 Git 历史。
+- 至少执行仓库自带发布审计、GitHub Secret Scanning / Push Protection 和独立密钥扫描。
+- 发现泄露立即停止发布:先撤销或轮换凭据,再从当前文件和 Git 历史中清除;只删除最新版本不算完成整改。

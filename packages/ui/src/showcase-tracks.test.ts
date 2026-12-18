@@ -59,8 +59,8 @@ describe("showcase track packing", () => {
     ];
     const mainId = pickMainVideoId(layers, 1920, 1080, 1659);
     expect(mainId).toBe("hero");
-    expect(classifyShowcaseTrack(layers[0]!, mainId)).toBe("V1");
-    expect(classifyShowcaseTrack(layers[1]!, mainId)).toBe("V2");
-    expect(classifyShowcaseTrack(layers[2]!, mainId)).toBe("V2");
+    expect(classifyShowcaseTrack(layers[0], mainId)).toBe("V1");
+    expect(classifyShowcaseTrack(layers[1], mainId)).toBe("V2");
+    expect(classifyShowcaseTrack(layers[2], mainId)).toBe("V2");
   });
 });

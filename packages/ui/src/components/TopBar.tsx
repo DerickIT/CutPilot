@@ -1,11 +1,10 @@
 import type { Job } from "@visualhyper/core";
-import { AlertTriangle, CheckCircle2, ChevronDown, Cloud, Download, FileVideo2, FolderOpen, KeyRound, LoaderCircle, PanelLeft, Redo2, Undo2, Workflow, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Cloud, Download, ExternalLink, FileVideo2, FolderOpen, KeyRound, LoaderCircle, PanelLeft, Redo2, Undo2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { cancelRender, getAIConfig, getArtifact, openExistingProject, startRender, type ExportFormat, type ResolvedArtifactClient } from "../api";
 import { isEmbedMode, useEditorStore } from "../store";
-
-declare global { interface Window { go?: { main?: { Desktop?: { OpenProject?: () => Promise<void> } } } } }
+import { KANVIS_HOMEPAGE_URL } from "../website";
 
 export function exportUnavailableReason(artifact: ResolvedArtifactClient["artifact"] | null): string | null {
   if (!artifact) return "正在读取视频项目。";
@@ -27,8 +26,6 @@ export function TopBar() {
   const [trackedRenderId, setTrackedRenderId] = useState("");
   const [startingRender, setStartingRender] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
-  const openNativeProject = () => { const open = window.go?.main?.Desktop?.OpenProject; if (open) void open(); };
-  const wailsWindow = typeof window !== "undefined" && Boolean(window.go?.main?.Desktop?.OpenProject);
   const [projectPath, setProjectPath] = useState("");
   const [openingProject, setOpeningProject] = useState(false);
   const [projectOpenMessage, setProjectOpenMessage] = useState("");
@@ -117,10 +114,10 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <a className="brand-lockup" href="#" onClick={(event) => event.preventDefault()} title="CutPilot 本地工作台"><div className="brand-mark"><FileVideo2 size={18} strokeWidth={2.4} /></div><span className="brand-name">CutPilot</span><span className="phase-chip">VIDEO WORKSPACE</span></a>
+      <a className="brand-lockup" href={KANVIS_HOMEPAGE_URL} target="_blank" rel="noopener noreferrer" title="打开 Kanvis 官网"><div className="brand-mark"><FileVideo2 size={18} strokeWidth={2.4} /></div><span className="brand-name">KANVIS</span><span className="phase-chip">KANVIS STUDIO</span><ExternalLink size={12} /></a>
       {embedded ? null : <button aria-expanded={projectMenuOpen} className="project-switcher" onClick={() => setProjectMenuOpen((value) => !value)} type="button"><span>打开视频项目</span><ChevronDown size={14} /></button>}
-      {embedded || !projectMenuOpen ? null : wailsWindow ? <div className="project-open-menu"><div><FolderOpen size={16} /><span><strong>打开已有工程</strong><small>在此窗口中选择并打开项目文件夹</small></span></div><button type="button" onClick={openNativeProject}>选择工程文件夹…</button></div> : <form className="project-open-menu" onSubmit={handleOpenProject}>
-        <div><FolderOpen size={16} /><span><strong>打开已有视频工程</strong><small>完整工程目录可无损继续编辑</small></span></div>
+      {embedded || !projectMenuOpen ? null : <form className="project-open-menu" onSubmit={handleOpenProject}>
+        <div><FolderOpen size={16} /><span><strong>打开已有 Kanvis 工程</strong><small>完整工程目录可无损继续编辑</small></span></div>
         <label htmlFor="project-directory">工程文件夹路径</label>
         <input autoFocus id="project-directory" onChange={(event) => setProjectPath(event.target.value)} placeholder="例如 D:\\视频项目\\我的工程" value={projectPath} />
         <button disabled={!projectPath.trim() || openingProject} type="submit">{openingProject ? "正在打开…" : "打开工程"}</button>

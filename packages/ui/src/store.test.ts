@@ -33,13 +33,13 @@ describe("editor store", () => {
     expect(projectSyncSignature(running)).not.toBe(projectSyncSignature(succeeded));
   });
 
-  it("does not apply edits when the project service is unavailable", async () => {
-    useEditorStore.setState({ connection: "error" });
+  it("applies local structured edits in demo mode", async () => {
+    useEditorStore.setState({ connection: "demo" });
     const before = useEditorStore.getState().project.revision;
-    const saved = await useEditorStore.getState().commit([
-      { type: "caption.update", captionId: "caption-01", text: "不应保存" },
+    await useEditorStore.getState().commit([
+      { type: "caption.update", captionId: "caption-01", text: "本地演示字幕" },
     ], "test edit");
-    expect(saved).toBe(false);
-    expect(useEditorStore.getState().project.revision).toBe(before);
+    expect(useEditorStore.getState().project.revision).toBe(before + 1);
+    expect(useEditorStore.getState().project.captions[0]?.text).toBe("本地演示字幕");
   });
 });

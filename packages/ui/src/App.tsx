@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 
 import * as api from "./api";
 import { EditorShell } from "./components/EditorShell";
-import { EmptyProject } from "./components/EmptyProject";
 import { StepRail } from "./components/StepRail";
 import { TopBar } from "./components/TopBar";
 import { WizardView } from "./components/WizardView";
@@ -12,7 +11,6 @@ import { useEditorStore } from "./store";
 declare global {
   interface Window {
     __VISUALHYPER_MCP_WIDGET__?: boolean;
-    go?: { main?: { Desktop?: { OpenProject?: () => Promise<void> } } };
   }
 }
 
@@ -30,9 +28,6 @@ function Workspace() {
 
 function WebPanelApp() {
   const load = useEditorStore((state) => state.load);
-  const [opening, setOpening] = useState(false);
-  const connection = useEditorStore((state) => state.connection);
-  const connectionMessage = useEditorStore((state) => state.connectionMessage);
 
   useEffect(() => {
     void load();
@@ -46,14 +41,6 @@ function WebPanelApp() {
     };
   }, [load]);
 
-  if (connection !== "connected") {
-    return <EmptyProject message={opening ? "请选择一个包含 VisualHyper 项目文件的现有目录。" : (connectionMessage || "请打开已有工程。")} onOpen={() => {
-      setOpening(true);
-      const open = window.go?.main?.Desktop?.OpenProject;
-      if (open) void open().catch((error) => { useEditorStore.setState({ connectionMessage: error instanceof Error ? error.message : "工程打开失败" }); setOpening(false); });
-      else { useEditorStore.setState({ connectionMessage: "当前入口没有可用的原生目录选择器" }); setOpening(false); }
-    }} />;
-  }
   return <Workspace />;
 }
 

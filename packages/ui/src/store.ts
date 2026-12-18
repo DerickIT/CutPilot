@@ -1,4 +1,5 @@
 import {
+  applyProjectOperations,
   createVisualHyperProject,
   redoProject as redoLocalProject,
   undoProject as undoLocalProject,
@@ -10,7 +11,7 @@ import { create } from "zustand";
 import * as api from "./api";
 
 type PanelMode = "wizard" | "editor";
-type ConnectionState = "connecting" | "connected" | "error";
+type ConnectionState = "connecting" | "connected" | "demo" | "error";
 
 const isEmbedMode = () => typeof window !== "undefined" && Boolean(window.__VISUALHYPER_MCP_WIDGET__);
 export { isEmbedMode };
@@ -210,23 +211,21 @@ type EditorState = {
   redo: () => Promise<void>;
 };
 
-const initialProject = createVisualHyperProject({ projectId: "cutpilot-empty-state" });
-initialProject.scenes = [];
-initialProject.captions = [];
-initialProject.tracks = [];
-initialProject.audio = [];
-initialProject.settings.durationMs = 0;
-const initialMode: PanelMode = "editor";
+const demoProject = createVisualHyperProject({ projectId: "visualhyper-ui-demo" });
+const initialMode: PanelMode = typeof window !== "undefined"
+  && new URLSearchParams(window.location.search).get("mode") === "wizard"
+  ? "wizard"
+  : "editor";
 
 const initialLayout = loadPersistedLayout();
 
 export const useEditorStore = create<EditorState>((set, get) => ({
-  project: initialProject,
+  project: demoProject,
   mode: initialMode,
   connection: "connecting",
   connectionMessage: "正在连接项目服务…",
-  selectedSceneId: "",
-  selectedElementId: "",
+  selectedSceneId: demoProject.scenes[0]?.id ?? "",
+  selectedElementId: demoProject.scenes[0]?.elements.find((element) => element.type === "text")?.id ?? "",
   playheadMs: 0,
   zoom: 1,
   isPlaying: false,
@@ -337,16 +336,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         return;
       }
       set({
-        connection: "error",
-        connectionMessage: error instanceof Error ? `本地项目服务不可用：${error.message}` : "本地项目服务不可用。请先打开已有项目。",
+        project: demoProject,
+        connection: "demo",
+        connectionMessage: "演示模式 · 启动本地服务后自动同步",
       });
     }
   },
   commit: async (operations, label) => {
     const snapshot = get();
     if (snapshot.connection !== "connected") {
-      set({ connection: "error", connectionMessage: "项目服务不可用，未保存任何修改。" });
-      return false;
+      const project = applyProjectOperations(snapshot.project, {
+        baseRevision: snapshot.project.revision,
+        operations,
+        label,
+      }).project;
+      set({ project, connectionMessage: `演示修改 · revision ${project.revision}` });
+      return true;
     }
     try {
       const project = await api.applyOperations({
