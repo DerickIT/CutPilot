@@ -49,6 +49,10 @@ cutpilot/
 │   ├── templates/                       # 元数据及预览，禁外来脚本
 │   ├── fonts/                           # 可商用授权字体
 │   └── licenses/                        # SPDX/NOTICE
+├── ui-design/                            # v0.5 UI 设计原稿、screens 和原型；实施/验收依据见 docs/02 与 docs/09
+│   ├── screens/                         # 六页 + 五弹窗正式视觉目标
+│   ├── reference/                       # 仅氛围参考，不作为实现规范
+│   └── ...                              # 设计系统、交互映射、演示原型
 ├── docs/
 │   ├── contracts/                       # JSON Schema 和协议示例
 │   ├── adr/                             # 正式变更记录

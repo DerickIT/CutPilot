@@ -28,6 +28,14 @@
 - Worker stdout 仅 JSONL，stderr 为日志；任何 JS console.log 必须重定向至 stderr。
 - 外部生成资源、用户目录、配置和缓存不得纳入 Git。
 
+## UI 设计约束
+- 实现前阅读 `docs/17-UI-DESIGN-ALIGNMENT.md` 的差异处理和绑定缺口；原型不构成新增功能或改变恢复/付费语义的批准。
+- UI 开发前完整阅读 `ui-design/README.md`、`DESIGN-SYSTEM.md`、`PAGE-INTERACTIONS.md`、`AGENT-IMPLEMENTATION.md`，并逐页对照 `ui-design/screens/01…11`；项目 UI 总行为规范在 `docs/02-UX-PAGES.md`，验收在 `docs/09-ACCEPTANCE.md`。
+- 正式 screens 是视觉目标；`ui-design/reference/` 仅供品牌氛围参考，`prototype.html` 仅为交互演示。不得将示例数据/状态复制成产品事实，不得将概念图当作实现依据。
+- 实现统一 AppShell 和设计 tokens，再做 P01–P06 与 D01–D05；遵守 1512×982/125% 缩放、最小内容宽度与响应降级、键盘/焦点/对比度/减少动效规范。
+- 每个业务操作必须映射到真实 Go/Wails binding 和状态，局部导航、表单草稿、焦点、播放器控制不要求逐次 RPC；无 API 或未实现时明确禁用并说明，禁止假按钮、假进度、假环境就绪、mock 人物/项目/模板数据冒充交付。
+- UI 不得展示或保存模型私有推理；只呈现公开决策摘要、已提交计划、工具事件和真实进度。D02 必须主动同意后才允许云请求；D05 不得删除源视频、工程数据库、exports 或活动任务所用缓存。
+
 ## 开发规则
 - 顺序：环境与 5 秒渲染 Spike → Wails UI → Go media → Node Pi → ASR → Workflow → NSIS → QA。
 - 每完成一层先编写该层最小测试，保留真实命令与输出。`go test ./...`、TypeScript check、集成测试必须记录执行结果。

@@ -24,6 +24,12 @@ Go + Wails 3 + Svelte 5 客户端，内置 Pi SDK Agent（Node Worker），通�
 11. `docs/16-REPO-STRUCTURE.md`：推荐完整目录层级
 12. `AGENTS.md`、`CLAUDE.md`、`docs/11-DEV-REVIEW-PROTOCOL.md`
 
+## UI 设计依据
+
+设计与现有规格的差异、P01–P06 / D01–D05 的状态与绑定映射、实现前缺口见 [UI 设计对齐](docs/17-UI-DESIGN-ALIGNMENT.md)。UI 版本为 v0.5，不代表将产品冻结范围从 v0.4 扩大。
+
+`ui-design/` 是 UI v0.5 设计交付包，正式屏幕、设计系统和逐页交互已纳入 `docs/02-UX-PAGES.md`，验收要求见 `docs/09-ACCEPTANCE.md`。开始 UI 工作前，开发者必须阅读 `ui-design/README.md`、`DESIGN-SYSTEM.md`、`PAGE-INTERACTIONS.md` 和 `AGENT-IMPLEMENTATION.md`，逐一对照 `screens/01…11`。`reference/` 只作氛围参考，`prototype.html` 只作视觉/交互演示，任何示例状态、路径、模板、项目或数据都不可当成产品事实。页面行为最终服从 PRD、技术协议、安全边界及真实 Go 后端状态；实现开始前先列出页面组件、状态分支和绑定映射，不以静态 UI 代替真实功能。
+
 ## 使用方式
 - 开发 Agent：严格遵守 `AGENTS.md`、任务卡和契约，先开发一个真实端到端闭环。
 - 验收 Agent：独立阅读 `QA_AGENTS.md` 和验收规格，以实际运行和证据进行验收，不以开发报告替代测试。
