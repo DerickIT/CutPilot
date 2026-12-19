@@ -11,6 +11,7 @@
   let error = $state('')
   let loading = $state('正在打开原始视频…')
   let length = $state('')
+  let position = $state('00:00')
   let disposed = false
   let activePath = ''
 
@@ -82,11 +83,13 @@
   })
 </script>
 
+<div role="group" aria-label="原片预览区">
 <div class="preview">
   <!-- svelte-ignore a11y_media_has_caption (The user's original media has no verified caption track at import.) -->
   <video bind:this={player} controls playsinline preload="metadata" hidden={!!error}
     aria-label="原始视频播放器" aria-describedby="playback-help"
     onloadedmetadata={() => { loading = ''; length = Number.isFinite(player.duration) ? duration(player.duration * 1000) : '' }}
+    ontimeupdate={() => position = duration(player.currentTime * 1000)}
     onwaiting={() => loading = '正在缓冲…'}
     oncanplay={() => loading = ''}
     onplaying={() => loading = ''}
@@ -107,9 +110,10 @@
 {#if !error}
   <div class="help">
     <small id="playback-help">聚焦播放器后，空格播放或暂停，左右键快退或快进，上下键调节音量。</small>
-    {#if length}<small>时长 {length}</small>{/if}
+    {#if length}<span><small>当前 {position}</small> · <small>时长 {length}</small></span>{/if}
   </div>
 {/if}
+</div>
 
 <style>
   .preview {

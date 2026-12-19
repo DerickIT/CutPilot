@@ -34,6 +34,9 @@ export async function openPreview(projectID: string): Promise<string> {
 export async function closePreview(url: string): Promise<void> {
   return Call.ByName('cutpilot/internal/app.PreviewService.Close', url);
 }
+export async function openOutputPreview(projectID: string, runID: string): Promise<string> {
+  return Call.ByName('cutpilot/internal/app.PreviewService.OpenOutput', projectID, runID);
+}
 export async function runtimeStatus(): Promise<RuntimeItem[]> {
   return Call.ByName('cutpilot/internal/app.SettingsService.RuntimeStatus');
 }

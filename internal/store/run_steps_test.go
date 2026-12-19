@@ -127,6 +127,10 @@ func TestSQLiteProductionOrderArtifactAndReplay(t *testing.T) {
 	}
 	f.owner(t, "")
 	f.view(t, "completed", "verify", artifact.Path)
+	pid, got, err := ReviewArtifact(ctx, f.path, id)
+	if err != nil || pid != f.live.Project.ID || got != artifact {
+		t.Fatalf("artifact lookup: project=%q artifact=%+v err=%v", pid, got, err)
+	}
 	if err := AdvanceProduction(ctx, f.path, id, testOwner, "completed", &artifact); !errors.Is(err, workflow.ErrConflict) {
 		t.Fatalf("completed again: %v", err)
 	}
@@ -134,20 +138,26 @@ func TestSQLiteProductionOrderArtifactAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
+	var eventKinds []string
 	for _, e := range events {
-		got = append(got, e.Type+":"+e.Stage)
+		eventKinds = append(eventKinds, e.Type+":"+e.Stage)
 	}
-	if !slices.Equal(got, []string{"stage.started:render", "stage.completed:render", "stage.started:compose", "stage.completed:compose",
+	if !slices.Equal(eventKinds, []string{"stage.started:render", "stage.completed:render", "stage.started:compose", "stage.completed:compose",
 		"stage.started:verify", "stage.completed:verify", "run.completed:"}) {
-		t.Fatalf("incorrect production events: %v", got)
+		t.Fatalf("incorrect production events: %v", eventKinds)
 	}
 	if err := os.WriteFile(artifact.Path, make([]byte, artifact.Size), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if pid, got, err := ReviewArtifact(ctx, f.path, id); err == nil || pid != f.live.Project.ID || got.Path != "" {
+		t.Fatalf("changed artifact remained usable: project=%q artifact=%+v err=%v", pid, got, err)
+	}
 	f.view(t, "completed", "verify", "")
 	if err := os.Remove(artifact.Path); err != nil {
 		t.Fatal(err)
+	}
+	if pid, got, err := ReviewArtifact(ctx, f.path, id); err == nil || pid != f.live.Project.ID || got.Path != "" {
+		t.Fatalf("removed artifact remained usable: project=%q artifact=%+v err=%v", pid, got, err)
 	}
 	f.view(t, "completed", "verify", "")
 }

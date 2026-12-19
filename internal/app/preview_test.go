@@ -14,7 +14,57 @@ import (
 	"cutpilot/internal/domain"
 	"cutpilot/internal/preview"
 	"cutpilot/internal/project"
+	"cutpilot/internal/workflow"
 )
+
+func TestOutputPreviewRejectsUntrustedAndRotatesSlots(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "output.mp4")
+	data := []byte("output-data")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	artifact := workflow.ExportArtifact{Path: path, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Size: int64(len(data))}
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	done := make(chan struct{})
+	s := &PreviewService{
+		get: func(context.Context, string) (project.Summary, error) { return project.Summary{}, errors.New("unused") },
+		artifact: func(_ context.Context, pid, _ string) (string, workflow.ExportArtifact, error) {
+			if pid == "slow" {
+				close(started)
+				<-resume
+			}
+			return pid, artifact, nil
+		},
+	}
+	assets := PreviewAssets(s, http.NotFoundHandler())
+	var first string
+	go func() {
+		first, _ = s.OpenOutput(ctx, "slow", "run_slow")
+		close(done)
+	}()
+	<-started
+	second, err := s.OpenOutput(ctx, "new", "run_new")
+	if err != nil || second == "" {
+		t.Fatal(err)
+	}
+	close(resume)
+	// The late result must not replace the new project's output capability.
+	get := func(url string) int {
+		r := httptest.NewRequest("GET", "http://wails.localhost"+url, nil)
+		w := httptest.NewRecorder()
+		assets.ServeHTTP(w, r)
+		return w.Code
+	}
+	if get(second) != 200 {
+		t.Fatalf("new output was revoked: %d", get(second))
+	}
+	<-done
+	if first != "" && get(first) != 404 {
+		t.Fatalf("late output remained active: %d", get(first))
+	}
+}
 
 func TestPreviewSwitch(t *testing.T) {
 	ctx := t.Context()

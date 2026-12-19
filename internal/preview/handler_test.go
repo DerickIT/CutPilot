@@ -157,6 +157,36 @@ func TestReplacementRevocationAndInvalidSource(t *testing.T) {
 	}
 }
 
+func TestArtifactVerification(t *testing.T) {
+	p, data := fixture(t)
+	h := New()
+	hash := fmt.Sprintf("%x", sha256.Sum256(data))
+	path := registerArtifact(t, h, Artifact{Path: p.SourcePath, SHA256: hash, Size: int64(len(data))})
+	if w := request(h, "GET", origin+path, "Range", "bytes=0-4"); w.Code != 206 || !bytes.Equal(w.Body.Bytes(), data[:5]) {
+		t.Fatalf("artifact preview status=%d body=%q", w.Code, w.Body.Bytes())
+	}
+	if _, err := h.RegisterArtifact(t.Context(), Artifact{Path: p.SourcePath, SHA256: hash, Size: int64(len(data) + 1)}); !errors.Is(err, ErrSource) {
+		t.Fatalf("wrong artifact size accepted: %v", err)
+	}
+	newData := append([]byte(nil), data...)
+	newData[13] ^= 0xff
+	if err := os.WriteFile(p.SourcePath, newData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if w := request(h, "GET", origin+path, "Range", "bytes=0-4"); w.Code != 404 {
+		t.Fatalf("changed artifact remained playable: %d", w.Code)
+	}
+}
+
+func registerArtifact(t *testing.T, h *Handler, a Artifact) string {
+	t.Helper()
+	path, err := h.RegisterArtifact(t.Context(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestSourceChanged(t *testing.T) {
 	for _, mode := range []string{"size", "mtime", "replaced", "restored-time", "removed"} {
 		t.Run(mode, func(t *testing.T) {

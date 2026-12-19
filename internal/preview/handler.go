@@ -29,12 +29,23 @@ func New() *Handler { return &Handler{} }
 // even if validation fails. ctx bounds validation, not subsequent playback.
 func (h *Handler) Register(ctx context.Context, p domain.Project) (string, error) {
 	s := &source{path: p.SourcePath, revoked: make(chan struct{})}
+	return h.register(ctx, s, func() error { return s.verify(ctx, p) })
+}
+
+// RegisterArtifact registers a Go-resolved, already published MP4 artifact. The
+// caller must obtain the path and digest from trusted project/run storage.
+func (h *Handler) RegisterArtifact(ctx context.Context, a Artifact) (string, error) {
+	s := &source{path: a.Path, revoked: make(chan struct{}), hash: a.SHA256, size: a.Size}
+	return h.register(ctx, s, func() error { return s.verifyArtifact(ctx) })
+}
+
+func (h *Handler) register(ctx context.Context, s *source, verify func() error) (string, error) {
 	h.mu.Lock()
 	h.revokeLocked()
 	h.current = s
 	h.mu.Unlock()
 
-	err := s.verify(ctx, p)
+	err := verify()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.current != s {

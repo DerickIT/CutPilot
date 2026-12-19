@@ -46,27 +46,49 @@ func LatestReviewID(ctx context.Context, dbPath string) (string, error) {
 // ReviewView obtains the state, event cursor, production stage and registered
 // export in one read snapshot. A missing or replaced file is not a usable export.
 func ReviewView(ctx context.Context, dbPath, runID string) (*workflow.ReviewState, int64, string, string, error) {
-	db, err := openExisting(ctx, dbPath, "ro")
+	s, seq, stage, output, err := reviewView(ctx, dbPath, runID)
 	if err != nil {
 		return nil, 0, "", "", err
+	}
+	return s, seq, stage, output.Path, ctx.Err()
+}
+
+// ReviewArtifact returns the completed export capability only when the run's
+// durable state and artifact row are both valid. The project ID is read from
+// the same transaction so callers cannot bind an artifact to another project.
+func ReviewArtifact(ctx context.Context, dbPath, runID string) (string, workflow.ExportArtifact, error) {
+	s, _, _, output, err := reviewView(ctx, dbPath, runID)
+	if err != nil {
+		return "", workflow.ExportArtifact{}, err
+	}
+	if output.Path == "" {
+		return s.ProjectID, workflow.ExportArtifact{}, workflow.ErrConflict
+	}
+	return s.ProjectID, output, nil
+}
+
+func reviewView(ctx context.Context, dbPath, runID string) (*workflow.ReviewState, int64, string, workflow.ExportArtifact, error) {
+	db, err := openExisting(ctx, dbPath, "ro")
+	if err != nil {
+		return nil, 0, "", workflow.ExportArtifact{}, err
 	}
 	defer db.Close()
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, 0, "", "", err
+		return nil, 0, "", workflow.ExportArtifact{}, err
 	}
 	defer tx.Rollback()
 	s, _, err := readReview(ctx, tx, runID)
 	if err != nil {
-		return nil, 0, "", "", err
+		return nil, 0, "", workflow.ExportArtifact{}, err
 	}
 	var seq int64
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(seq),0) FROM events WHERE run_id=?`, runID).Scan(&seq); err != nil {
-		return nil, 0, "", "", err
+		return nil, 0, "", workflow.ExportArtifact{}, err
 	}
 	stage, status, err := productionStage(ctx, tx, s)
 	if err != nil {
-		return nil, 0, "", "", err
+		return nil, 0, "", workflow.ExportArtifact{}, err
 	}
 	var output workflow.ExportArtifact
 	if s.Status == "completed" && stage == "verify" && status == "succeeded" && approved(s) {
@@ -74,17 +96,17 @@ func ReviewView(ctx context.Context, dbPath, runID string) (*workflow.ReviewStat
 			JOIN artifacts a ON a.run_id=s.run_id AND a.id=s.artifact_id AND a.kind='export' AND a.cache_key=s.input_hash
 			WHERE s.run_id=? AND s.step_key='verify'`, runID).Scan(&output.Path, &output.SHA256, &output.Size)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, 0, "", "", err
+			return nil, 0, "", workflow.ExportArtifact{}, err
 		}
 	}
 	// Never keep SQLite locks while hashing files.
 	if err := tx.Commit(); err != nil {
-		return nil, 0, "", "", err
+		return nil, 0, "", workflow.ExportArtifact{}, err
 	}
 	if output.Path != "" && checkExport(ctx, dbPath, output) != nil {
-		output.Path = ""
+		output = workflow.ExportArtifact{}
 	}
-	return s, seq, stage, output.Path, ctx.Err()
+	return s, seq, stage, output, ctx.Err()
 }
 
 func approved(s *workflow.ReviewState) bool {

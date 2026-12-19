@@ -18,11 +18,19 @@ const (
 	blockSize = 256 << 10
 )
 
+type Artifact struct {
+	Path   string
+	SHA256 string
+	Size   int64
+}
+
 type source struct {
 	url, path string
 	revoked   chan struct{}
 	info      os.FileInfo
 	blocks    [][sha256.Size]byte
+	hash      string
+	size      int64
 }
 
 func (s *source) check(ctx context.Context) error {
@@ -71,13 +79,25 @@ func (s *source) matches(info os.FileInfo) bool {
 }
 
 func (s *source) verify(ctx context.Context, p domain.Project) error {
-	if err := s.check(ctx); err != nil {
-		return err
-	}
 	if p.ID == "" || len(p.SourceHash) != 2*sha256.Size {
 		return ErrSource
 	}
-	want, err := hex.DecodeString(p.SourceHash)
+	s.hash, s.size = p.SourceHash, 0
+	return s.verifyHash(ctx, p.SourceHash, 0)
+}
+
+func (s *source) verifyArtifact(ctx context.Context) error {
+	if len(s.hash) != 2*sha256.Size || s.size <= 0 || s.size > maxBytes {
+		return ErrSource
+	}
+	return s.verifyHash(ctx, s.hash, s.size)
+}
+
+func (s *source) verifyHash(ctx context.Context, expected string, expectedSize int64) error {
+	if err := s.check(ctx); err != nil {
+		return err
+	}
+	want, err := hex.DecodeString(expected)
 	if err != nil {
 		return ErrSource
 	}
@@ -87,7 +107,7 @@ func (s *source) verify(ctx context.Context, p domain.Project) error {
 	}
 	defer f.Close()
 	s.info, err = f.Stat()
-	if err != nil || s.info.Size() <= 0 || s.info.Size() > maxBytes || !s.unchanged(f) {
+	if err != nil || s.info.Size() <= 0 || s.info.Size() > maxBytes || (expectedSize > 0 && s.info.Size() != expectedSize) || !s.unchanged(f) {
 		return ErrSource
 	}
 	// Build a bounded index (512 KiB for a 4 GiB source) in the same pass as
