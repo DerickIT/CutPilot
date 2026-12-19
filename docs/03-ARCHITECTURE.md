@@ -41,6 +41,10 @@ type ProjectService interface {
     Get(ctx context.Context, projectID string) (ProjectSummary, error)
     Relink(ctx context.Context, projectID, sourcePath string) error
 }
+type PreviewService interface {
+    Open(ctx context.Context, projectID string) (string, error)
+    Close(url string)
+}
 type RunService interface {
     Start(ctx context.Context, projectID, instruction, requestID string) (Run, error)
     ReviewPlan(ctx context.Context, command ReviewCommand) (ReviewReceipt, error)

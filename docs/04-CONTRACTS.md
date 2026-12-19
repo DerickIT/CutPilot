@@ -69,7 +69,8 @@ JSONL 信封仍为 v1，`worker.hello` 双方须协商 `guided_review_v1` 能力
 Go 写完关键事件的 SQLite 事务后再向 Wails 广播；UI `ListEvents(after_seq)` 可补齐丢失事件。`render.progress` 为可节流日志，`stage.completed` 为不可丢事务事件。
 
 ## Wails 绑定约定
-`ProjectService`: `CreateFromVideo`, `List`, `Get`, `Relink`；`RunService`: `Start`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `RuntimeStatus`。
+`ProjectService`: `PickVideo`, `CreateFromVideo`, `List`, `Get`, `Relink`；`PreviewService`: `Open`, `Close`；`RunService`: `Start`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `RuntimeStatus`。
+- 例如 `PreviewService.Open("prj_0123456789abcdef0123456789abcdef")` → `/media/<opaque>.mp4`。原片只在本机同源资产服务读取，支持 GET/HEAD 和 Range；切换时先撤销旧地址，失败不回退。离开时 `PreviewService.Close("/media/<opaque>.mp4")` 仅撤销匹配地址。不得将地址写入日志或传给 Worker。
 - `SetSecret` 写入 Key 安全存储，不允许 `GetSecret` 直接回明文。
 - 所有长操作立刻返回 run_id/job_id；`Wails Events` 发增量；禁止 UI 阻塞同步等待整个视频编码。
 

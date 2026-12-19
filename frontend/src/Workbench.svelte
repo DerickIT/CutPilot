@@ -2,6 +2,7 @@
   import type { Project } from '../bridge'
   import { createdAt, duration } from './format'
   import Icon from './Icon.svelte'
+  import LocalPreview from './LocalPreview.svelte'
 
   let { project }: { project: Project } = $props()
   let orientation = $derived(project.width === project.height ? '方形' : project.width > project.height ? '横屏' : '竖屏')
@@ -29,11 +30,9 @@
         <button class="button" disabled>重新定位</button>
       </div>
     {:else}
-      <div class="preview">
-        <Icon name="video" size={38} />
-        <strong>原视频预览暂不可用</strong>
-        <span>播放器尚未接入，请在本机打开下方源文件。</span>
-      </div>
+      {#key project.id}
+        <LocalPreview projectID={project.id} />
+      {/key}
     {/if}
     <dl>
       <dt>源文件</dt><dd><bdi>{project.source_path}</bdi></dd>
@@ -64,12 +63,6 @@
     .workbench { grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 22px; }
   }
   .media { padding: 18px; }
-  .preview {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-    padding: 24px; min-height: clamp(200px, 33cqw, 397px); border-radius: 13px; text-align: center;
-    color: #fff; background: #1d2030;
-  }
-  .preview span { color: #c8cbda; font-size: 13px; }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 18px; gap: 10px 18px; font-size: 13px; }
   dt { color: var(--muted); }
   code { user-select: all; font-size: 12px; }

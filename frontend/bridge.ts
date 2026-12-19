@@ -28,6 +28,12 @@ export async function pickVideo(): Promise<Media | null> {
 export async function createProject(token: string, name: string): Promise<Project> {
   return Call.ByName('cutpilot/internal/app.ProjectService.CreateFromVideo', token, name);
 }
+export async function openPreview(projectID: string): Promise<string> {
+  return Call.ByName('cutpilot/internal/app.PreviewService.Open', projectID);
+}
+export async function closePreview(url: string): Promise<void> {
+  return Call.ByName('cutpilot/internal/app.PreviewService.Close', url);
+}
 export async function runtimeStatus(): Promise<RuntimeItem[]> {
   return Call.ByName('cutpilot/internal/app.SettingsService.RuntimeStatus');
 }

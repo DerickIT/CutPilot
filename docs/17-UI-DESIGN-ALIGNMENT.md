@@ -43,7 +43,7 @@
 |---|---|---|
 | P01 首次启动 | checking/loading、ready、degraded、blocked；重新检测、选择存储位置、按真实条件继续配置；离线可查看已有项目 | RuntimeStatus；目录选择/验证/保存契约待补全 |
 | P02 首页 | empty、loaded、missing_source；真实项目卡、创建、打开/继续、重定位 | ProjectService.List/Get/Relink；文件选择经 Go/Wails 原生对话框接入 |
-| P03 工作台 | idle、validating、starting、error；源视频播放、提示词、内置模板、启动校验、D02；顶部和卡片启动按钮共用防重复入口 | ProjectService.Get、RunService.Start；面向 UI 的模板 Catalog 绑定待补全，Node→Go templates.list 不能直接给前端调用 |
+| P03 工作台 | idle、validating、starting、error；源视频播放、提示词、内置模板、启动校验、D02；顶部和卡片启动按钮共用防重复入口 | ProjectService.Get、PreviewService.Open/Close、RunService.Start；面向 UI 的模板 Catalog 绑定待补全，Node→Go templates.list 不能直接给前端调用 |
 | P04 执行/结果 | running、awaiting_confirmation、failed、interrupted、completed、cancelled；六阶段、建议取舍、确认、真实进度、公开摘要/工具/日志、取消/继续、刷新重连 | RunService.GetSnapshot/ListEvents/ReviewPlan/Cancel/Resume + Wails events；ReviewPlan 为 ADR-011 新增设计，尚未实现；产物/统计和错误摘要字段仍需细化 |
 | P05 AI 设置 | key_missing、testing、pass、failed；LLM 与 ASR 独立配置/测试、真实保存反馈与授权状态 | GetPublicConfig、SaveLLMProfile、SaveASRProfile、TestLLM、TestASR、SetSecret、DeleteSecret；隐私/预算设置的持久化字段待明确 |
 | P06 环境与存储 | ready、degraded、insufficient_space、busy；真实组件、目录、用量、D05、脱敏诊断 | RuntimeStatus；存储/缓存统计、安全清理、诊断导出逻辑绑定待补全 |
