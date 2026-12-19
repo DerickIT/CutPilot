@@ -52,22 +52,22 @@ type reply struct {
 // A Supervisor owns exactly one worker. Start a new one after an exit; no
 // request (including potentially billable work) is ever replayed on reconnect.
 type Supervisor struct {
-	cancel   context.CancelFunc
-	hello    HelloResult
-	outbound chan []byte
-	done     chan struct{}
-	mu       sync.Mutex
-	pending  map[string]chan reply
-	stopped  error
-	waitErr  error // published by closing done
-	life context.Context
-	job *activeJob
-	tools func(context.Context,string,json.RawMessage)(any,error)
-	onEvent func(Event)
+	cancel    context.CancelFunc
+	hello     HelloResult
+	outbound  chan []byte
+	done      chan struct{}
+	mu        sync.Mutex
+	pending   map[string]chan reply
+	stopped   error
+	waitErr   error // published by closing done
+	life      context.Context
+	job       *activeJob
+	tools     func(context.Context, string, json.RawMessage) (any, error)
+	onEvent   func(Event)
 	toolSlots chan struct{}
-	events chan Event
-	seen map[string]bool
-	used map[string]bool
+	events    chan Event
+	seen      map[string]bool
+	used      map[string]bool
 }
 
 // Start launches the worker and negotiates v1. ctx bounds startup, not the
@@ -94,7 +94,7 @@ func Start(ctx context.Context, cfg Config) (*Supervisor, error) {
 		}
 	}
 	life, cancel := context.WithCancel(context.Background())
-	s := &Supervisor{cancel: cancel, life: life, outbound: make(chan []byte, 16), done: make(chan struct{}), pending: make(map[string]chan reply), tools:cfg.ToolHandler,onEvent:cfg.OnEvent,toolSlots:make(chan struct{},4),events:make(chan Event,64),seen:make(map[string]bool),used:make(map[string]bool)}
+	s := &Supervisor{cancel: cancel, life: life, outbound: make(chan []byte, 16), done: make(chan struct{}), pending: make(map[string]chan reply), tools: cfg.ToolHandler, onEvent: cfg.OnEvent, toolSlots: make(chan struct{}, 4), events: make(chan Event, 64), seen: make(map[string]bool), used: make(map[string]bool)}
 	cmd := exec.CommandContext(life, cfg.NodePath, cfg.EntryPath)
 	cmd.Dir = cfg.WorkDir
 	// Do not inherit credentials or Node preload/settings from a developer shell.
@@ -114,15 +114,24 @@ func Start(ctx context.Context, cfg Config) (*Supervisor, error) {
 		cancel()
 		return nil, err
 	}
-	process,err:=prepareProcess(cmd)
-	if err!=nil {cancel();_ = stdin.Close();return nil,err}
+	process, err := prepareProcess(cmd)
+	if err != nil {
+		cancel()
+		_ = stdin.Close()
+		return nil, err
+	}
 	if err = cmd.Start(); err != nil {
 		process.close()
 		cancel()
 		_ = stdin.Close()
 		return nil, err
 	}
-	if err=process.attach(cmd);err!=nil {process.close();cancel();_ = cmd.Wait();return nil,err}
+	if err = process.attach(cmd); err != nil {
+		process.close()
+		cancel()
+		_ = cmd.Wait()
+		return nil, err
+	}
 	go s.eventLoop()
 	go s.writeLoop(stdin)
 	go func() {
@@ -159,11 +168,15 @@ func (s *Supervisor) Done() <-chan struct{} { return s.done }
 
 // Keep transport private: only typed host methods may choose RPC methods.
 func (s *Supervisor) call(ctx context.Context, method string, params any, result *json.RawMessage) error {
- return s.callID(ctx,"go-"+rand.Text(),method,params,result)
+	return s.callID(ctx, "go-"+rand.Text(), method, params, result)
 }
-func (s *Supervisor) callID(ctx context.Context,id,method string,params any,result *json.RawMessage) error {
-	if err := ctx.Err(); err != nil {return err}
-	if !validID(id) {return ErrProtocol}
+func (s *Supervisor) callID(ctx context.Context, id, method string, params any, result *json.RawMessage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !validID(id) {
+		return ErrProtocol
+	}
 	line, err := json.Marshal(map[string]any{"v": 1, "kind": "request", "id": id, "method": method, "params": params})
 	if err != nil || len(line) > MaxLineBytes {
 		return ErrProtocol
@@ -172,9 +185,10 @@ func (s *Supervisor) callID(ctx context.Context,id,method string,params any,resu
 	s.mu.Lock()
 	if s.stopped != nil {
 		err = s.stopped
-	} else if s.used[id] || len(s.used)>=4096 {err=ErrProtocol
+	} else if s.used[id] || len(s.used) >= 4096 {
+		err = ErrProtocol
 	} else {
-		s.used[id]=true
+		s.used[id] = true
 		s.pending[id] = ch
 	}
 	s.mu.Unlock()

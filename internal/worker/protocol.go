@@ -92,16 +92,22 @@ func decodeHello(raw []byte, h *HelloResult) bool {
 func (s *Supervisor) receive(line []byte) bool {
 	f, ok := object(line)
 	var id, kind string
-	if !ok || len(f) != 5 || string(f["v"]) != "1" || json.Unmarshal(f["kind"], &kind) != nil {return false}
-	if kind=="event" {return s.receiveEvent(f)}
-	if json.Unmarshal(f["id"],&id)!=nil || !validID(id) {return false}
+	if !ok || len(f) != 5 || string(f["v"]) != "1" || json.Unmarshal(f["kind"], &kind) != nil {
+		return false
+	}
+	if kind == "event" {
+		return s.receiveEvent(f)
+	}
+	if json.Unmarshal(f["id"], &id) != nil || !validID(id) {
+		return false
+	}
 	switch kind {
 	case "request":
 		var method string
 		if json.Unmarshal(f["method"], &method) != nil || method == "" || len(f["params"]) == 0 || f["params"][0] != '{' {
 			return false
 		}
-		return s.receiveTool(id,method,f["params"])
+		return s.receiveTool(id, method, f["params"])
 	case "response":
 		r := reply{result: f["result"]}
 		switch string(f["ok"]) {
@@ -129,7 +135,9 @@ func (s *Supervisor) receive(line []byte) bool {
 			if job := s.job; job != nil && job.kind == "planning" && id == job.attempt && r.err == nil {
 				ack, ok := object(r.result)
 				job.accepted = ok && len(ack) == 1 && string(ack["accepted"]) == "true"
-				if !job.accepted { r.err = ErrProtocol }
+				if !job.accepted {
+					r.err = ErrProtocol
+				}
 			}
 			delete(s.pending, id)
 			ch <- r
