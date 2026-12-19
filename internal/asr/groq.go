@@ -32,22 +32,18 @@ var (
 	ErrGroqResponse    = errors.New("invalid Groq transcript response")
 )
 
-// TranscribeGroq uploads only locally extracted mono 16 kHz FLAC after a final
-// authorization check. Cancellation and timeouts return context.Canceled and
-// context.DeadlineExceeded. A failed request is never retried automatically.
-func TranscribeGroq(ctx context.Context, project domain.Project, flac []byte, key string, authorize func() error) (domain.Transcript, error) {
+func groqTransport() http.RoundTripper {
 	// One fresh, direct HTTP/1.1 connection. No shared transport, proxy, HTTP/2
 	// stream retries or http.Client redirect handling for this billable POST.
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
-	transport := &http.Transport{
+	return &http.Transport{
 		Protocols:              protocols,
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
 		TLSHandshakeTimeout:    10 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10,
 	}
-	return transcribeGroq(ctx, project, flac, key, authorize, transport)
 }
 
 func transcribeGroq(ctx context.Context, project domain.Project, flac []byte, key string, authorize func() error, transport http.RoundTripper) (domain.Transcript, error) {
