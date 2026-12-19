@@ -62,7 +62,7 @@ Note：`steps` 的 Render 分项建议用 `step_key=render:scene_01`；主渲染
 1. 读取输入哈希与缓存（含模板版本、分辨率、FPS、Plan revision）。
 2. 创建 attempt/status running（短 SQLite 事务）。
 3. 运行外部 API 或子进程，写 `<cache>.partial.<id>`；绝不在长事务中等待。
-4. 校验产物 `ffprobe`/大小/帧数/哈希；原子 rename 至最终位置（同卷）。
+4. 校验产物 `ffprobe`/大小/帧数/哈希；同卷原子发布，不得覆盖。纯字幕导出在工程 `exports` 下使用独占临时目录，验证后以硬链接创建最终文件名，再解除临时名（同卷、不替换已存在目标）。不支持硬链接时返回错误，不退回直接写最终路径。
 5. 短事务写 Artifact、Step succeeded、events stage.completed。
 6. Commit 后通过 Wails 推送事件。
 
