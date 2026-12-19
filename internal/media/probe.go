@@ -135,7 +135,7 @@ func runProbe(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 	var output, diagnostics boundedOutput
 	cmd.Stdout, cmd.Stderr = &output, &diagnostics
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err := runMediaCommand(ctx, cmd)
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()

@@ -121,7 +121,7 @@ func encodeFLAC(ctx context.Context, path, dir string, source Info, input, out *
 	var diagnostics boundedOutput
 	cmd.Stderr = &diagnostics
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err := runMediaCommand(ctx, cmd)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

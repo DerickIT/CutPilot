@@ -184,16 +184,26 @@ func encodeVideo(ctx context.Context, ffmpeg, dir, path string, inputs []string,
 	var diagnostics boundedOutput
 	cmd.Stderr = &diagnostics
 	cmd.WaitDelay = time.Second
-	stdout, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
+	// Own this pipe so the supervisor can reap the root and its descendants
+	// without waiting for progress EOF or closing the reader before it drains.
+	stdout, writer, err := os.Pipe()
+	if err != nil {
 		return ErrCompose
 	}
+	defer stdout.Close()
+	cmd.Stdout = writer
+	done := make(chan error, 1)
+	go func() {
+		err := runMediaCommand(ctx, cmd)
+		writer.Close()
+		done <- err
+	}()
 	if err := readProgress(stdout, source.DurationMS, progress); err != nil {
 		cancel()
-		cmd.Wait()
+		<-done
 		return ErrCompose
 	}
-	err = cmd.Wait()
+	err = <-done
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
