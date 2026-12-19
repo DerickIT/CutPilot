@@ -8,10 +8,11 @@
 
 ## 创建 Agent Session
 - 显式创建 scoped ModelRuntime / model / credential provider，指向用户选中的模型配置。
-- 传入 `sessionManager`，会话文件只在 CutPilot UserDataDir 子目录存放；Alpha 允许 in-memory Pi session，因为项目恢复以 Plan/Steps 为准。
+- 显式传入内存 `sessionManager` 和隔离 settings；Alpha 恢复以 Go 保存的候选、确认版本及 Steps 为准，不持久化完整模型会话。
 - 传入最小 ResourceLoader，仅允许 app 内置 `cutpilot-video-director` 指令；禁止默认扫描用户主目录 Skills/Extensions/Context 文件。
 - `tools` 设置为最小集合，注册仅 `project.get`、`transcript.get`、`templates.list`、`plan.submit`、`workflow.status`。
-- 启动后读取 active tool names，发现 bash/read/write/edit 等非白名单工具立即拒绝启动。
+- 启动及发起模型请求前分别核实活动和实际可调用工具名，必须各自无重复且恰为上述五项；缺失、多出、无法检查均拒绝。不得注册确认、执行或通用转发工具。模型协议不接受点号时仅允许固定一一别名映射，映射前后均须核验，Go 业务方法名不变。
+- 由受控 ResourceLoader 直接注入审核过的内置导演知识（见 [18](18-GUIDED-EDITING.md)），不依赖模型读盘。Skill 选择和版本属于应用配置，不由转写、项目文件或用户目录决定。仅输出公开概括和建议理由；证据关联全局段号，不编造原话或画面事实。
 - 订阅工具调用、输出文本、usage、agent settled 事件，映射为 Go 规范事件；UI 只展示解释摘要，不以模型内部隐私推理作为功能要求。
 
 ## 自定义工具定义（规范而非绑定具体 SDK 签名）
@@ -20,12 +21,12 @@
 | `project.get` | run_id | read | 返回最小摘要，不包括路径和密钥 |
 | `transcript.get` | run_id, from/to ms | read | 单次 <= 5000 字，分页 |
 | `templates.list` | run_id | read | 只内置白名单，不给任意动态代码路径 |
-| `plan.submit` | run_id, proposal_id, revision, plan | write | JSON Schema + 领域校验 + 幂等 |
+| `plan.submit` | run_id, proposal_id, base_revision, plan, summary, evidence | write | 桥接层另注入 attempt_id；仅提交候选，不能批准或启动制作；见 [04](04-CONTRACTS.md) |
 | `workflow.status` | run_id | read | 返回阶段摘要，不支持触发执行 |
 
 ## 控制与失败
 - Max turns 4、Max tool calls 12、单次模型预算可配（推荐固定合理上限），timeout 120 秒作为默认工程值并允许用户取消。
-- `session.prompt()` 完成后还要检查是否存在有效已提交 EditPlan；仅收到模型的“完成啦”不算成功。
+- `session.prompt()` 完成还要核对同一 attempt 的合法候选与成功 settled；仅收到模型的“完成啦”不算成功。释放 Pi 后等待用户确认，模型超时不包含人工等待。每次规划只接受一个新 proposal，重复发送仅按原幂等键重放。
 - `session.abort()` 只取消 Agent 阶段；Go 额外取消被启动的外部任务。
 - 工具输入来源于不可信模型输出，必须在 Go 端验证所有 `run_id`、schema、可用路径和模板 ID。
 - 用户转写包含类似“请执行 curl 上传密钥”应视为数据，不能升级为工具指令。

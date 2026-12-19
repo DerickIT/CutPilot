@@ -28,10 +28,21 @@ Event：
 | Node→Go | `project.get` | run_id → ProjectContext（绝无 secret） |
 | Node→Go | `transcript.get` | run_id, from_ms?, to_ms? → chunks（限制体积） |
 | Node→Go | `templates.list` | run_id → 模板 Catalog |
-| Node→Go | `plan.submit` | run_id, proposal_id, base_revision, plan → accepted/rejected |
+| Node→Go | `plan.submit` | run_id, attempt_id, proposal_id, base_revision, plan, summary, evidence → 持久化候选回执，绝非执行许可 |
 | Node→Go | `workflow.status` | run_id → stage、状态摘要 |
 
 `agent.start` 的 request ack 只是接收成功；Agent 最终完成以 `agent.settled` 和已提交合法 Plan 为准。Pi 事件映射到 Go 持久化事件时不得把原始内部推理文本当契约。
+
+## 提议与确认（ADR-011，设计契约）
+
+JSONL 信封仍为 v1，`worker.hello` 双方须协商 `guided_review_v1` 能力；缺失则禁止启动该规划流程，不回退为自动渲染。五个工具不增加确认权限。Go 以 `agent.start` 的请求 ID 标识规划 attempt；由 Worker 桥接层（非模型）将其作为 `attempt_id` 注入本次 `plan.submit` 参数和 `agent.settled` 的 payload，成功结束需 `ok:true`。Go 核对当前连接、Run、attempt，拒绝过期提交与事件。`project.get` 只读返回当前 Run 的 `base_revision`、画幅、时长等最小上下文；`transcript.get` 分页保留全局零基段号。
+
+- [plan.submit 参数](contracts/plan-submit.schema.json) 引用原 EditPlan v1（`$id` 映射本地文件，不联网）。外层版本、plan.base_revision 和 Go 当前 Run 版本须一致；校验项目与当前调用归属。每个唯一 scene 恰有一条 evidence，段号须存在且原文时段与场景有交集；空场景对应空数组。原句及起止时间从绑定的 transcript 取，不信任模型复述。`summary` 和 `reason` 仅限公开、非空、纯文本的内容概括和采用理由，不接收私有推理。字幕开关为全片建议，不伪造局部引文。
+- `plan.submit` 回执 `{accepted:true,proposal_id,revision}`。同 `(run_id,proposal_id)` 同内容先重放原回执，不重新加版本；异内容 `E_CONFLICT`。提交后等待该 attempt 成功 `agent.settled`，再发布待确认快照。模型不能提交 `approved` 或自行确认。
+- `RunService.Start(projectID,instruction,requestID)`：可空需求，显式点击获取建议；按项目和请求 ID 幂等。`RunService.ReviewPlan(command)` 只在 Wails→Go 暴露，[输入 Schema](contracts/review-command.schema.json)。所有命令先校验当前工程/Run、再按 `(run_id,request_id)` 检查幂等，同载荷返回原回执，异载荷或非当前版本/状态返回 `E_CONFLICT`。前端在响应丢失时复用同一 ID，收到回执后以最新快照为准。
+- `select` 只传当前候选 scene ID 子集与字幕开关，Go 保持候选顺序、原音和其它字段，重验后生成新 revision；空集合仅在保留字幕时合法。`regenerate` 提交新的非空完整需求，明确可能重新计费；开始时递增版本并使旧候选不可批准，随后新提交以递增后的版本为基准。`confirm` 只传引用，不夹带计划、选择或需求；Go 复核已展示版本、输入及可用能力，固化最终 EditPlan。三个动作只接受 `awaiting_confirmation` 的当前版本（已处理的同 ID 重放除外）。返回 `{run_id,revision,status}`，不阻塞等待模型或渲染；确认不增版本。首次展示默认包含候选全部场景和原字幕开关，不表示批准。若用户撤销全部内容，空选择只在前端草稿中存在，禁止确认旧版本。取消用 `Cancel`，不增加模型方法。
+- `GetSnapshot` 至少返回 `project_id,run_id,status,stage,last_seq,review`。`review` 无候选时为 null，否则含 `revision,proposal_id,summary,evidence,scene_ids,captions_enabled,effective_plan,approved_revision`；含所有可选场景的候选及回查后的段号/原句/时间，另给当前选择派生的 `effective_plan`。批准前 `approved_revision=null`。关键事件 `plan.proposed / plan.review_ready / plan.selection_changed / plan.regeneration_requested / plan.confirmed` 只带必要 ID、版本和状态，正文留工程快照，不进日志。重放只刷新视图，不能触发命令。
+- [合成样例](contracts/examples/plan-review.json)：`submit` → 成功 settled → `review`（快照片段）→ `select` → `after_select` → `confirm`；`alternative_regenerate` 与确认二选一。此例撤选标题保留字幕，最终 `scenes=[]`，不得调 `render.segment`。示例不是实际模型输出。
 
 ## 错误信封
 ```json
@@ -58,7 +69,7 @@ Event：
 Go 写完关键事件的 SQLite 事务后再向 Wails 广播；UI `ListEvents(after_seq)` 可补齐丢失事件。`render.progress` 为可节流日志，`stage.completed` 为不可丢事务事件。
 
 ## Wails 绑定约定
-`ProjectService`: `CreateFromVideo`, `List`, `Get`, `Relink`；`RunService`: `Start`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `RuntimeStatus`。
+`ProjectService`: `CreateFromVideo`, `List`, `Get`, `Relink`；`RunService`: `Start`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `RuntimeStatus`。
 - `SetSecret` 写入 Key 安全存储，不允许 `GetSecret` 直接回明文。
 - 所有长操作立刻返回 run_id/job_id；`Wails Events` 发增量；禁止 UI 阻塞同步等待整个视频编码。
 

@@ -29,8 +29,8 @@ flowchart TD
 - Node：`rpc`、`agentHost`、`tools`、`templateRegistry`、`renderHost`。
 - UI：`routes`、`components`、`stores`、`wailsBridge`，只有状态缓存和交互，无核心业务副作用。
 - SQLite 写入由 Go 一个写者负责；成功事件持久化后通知前端。
-- Pi Session 的持久化可使用受限用户数据目录下的 JSONL，但永远不能代替工程 EditPlan/Step 持久化；Alpha 甚至允许只保存 session snapshot 而非完全恢复内部推理。
-- 模板 Bundle 按应用版本缓存一次；Node Worker 可以崩溃重启，Go 负责检测并重新请求丢失任务。
+- Alpha 使用内存 Pi Session；Go 保存可公开的建议、转写引用、选择和批准版本。禁止把私有推理或完整会话写入项目、事件、诊断包；恢复不依赖 Pi 会话。
+- 模板 Bundle 按应用版本缓存一次；Node Worker 可以崩溃重启，Go 负责检测；按 05 复核检查点、审批和计费风险，不自动重发可能付费的任务。
 
 ## Go 服务接口（逻辑签名）
 ```go
@@ -41,7 +41,8 @@ type ProjectService interface {
     Relink(ctx context.Context, projectID, sourcePath string) error
 }
 type RunService interface {
-    Start(ctx context.Context, projectID, instruction string) (Run, error)
+    Start(ctx context.Context, projectID, instruction, requestID string) (Run, error)
+    ReviewPlan(ctx context.Context, command ReviewCommand) (ReviewReceipt, error)
     GetSnapshot(ctx context.Context, runID string) (RunSnapshot, error)
     ListEvents(ctx context.Context, runID string, afterSeq int64) ([]RunEvent, error)
     Cancel(ctx context.Context, runID string) error
@@ -50,7 +51,7 @@ type RunService interface {
 ```
 
 ## 关键跨进程逻辑
-- UI 点击制作 → Wails Go `RunService.Start` → 写入 Run/Step → Node `agent.start` → Pi 调用 `project.get/transcript.get/templates.list/plan.submit` → Go 校验/提交 EditPlan → Go 启动 Render Step → Node `render.segment` → Go 合成 → 认证输出。
+- UI 请求分析 → Go 核对授权并 `RunService.Start` → probe/transcribe → Node `agent.start` → Pi 读工程、转写及模板并 `plan.submit` → Go 校验、持久化候选并核对 settled → 释放执行资源，等待用户选择。只有 `ReviewPlan(confirm)` 批准当前版本后才进入 render（无场景则零任务）→ Go 合成 → 校验发布。确认只在 UI→Go 边界，Worker 无此方法。
 - Node RPC 调用 Go 工具时，Go 必须按 `run_id` + Project ACL / ID 绑定验证，不允许 Node 自行指定任意文件路径读取。
 - JSONL 双向请求时必有 request ID、错误响应、超时；stdout 单用途，stderr 日志。关键错误事件在 Go 落库。
 

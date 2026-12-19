@@ -1,0 +1,34 @@
+{
+  "transcript": {
+    "schema_version": 1,
+    "source_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "provider": "fixture",
+    "model": "fixture",
+    "segments": [
+      {"start_ms": 0, "end_ms": 1800, "text": "今天聊一个常见误会。"},
+      {"start_ms": 2000, "end_ms": 5200, "text": "不是降价百分之三十，而是降到原价的百分之三十。"}
+    ]
+  },
+  "submit": {
+    "run_id": "run_sample", "attempt_id": "go-1", "proposal_id": "prop_1", "base_revision": 0,
+    "summary": "这段口播在区分降价幅度与最终价格。建议保留字幕，并在转折处提示观众留意区别。",
+    "evidence": [
+      {"scene_id": "scene_price", "segment_index": 1, "reason": "两个百分数相同，但含义相反，标题提醒观众留意区别。"}
+    ],
+    "plan": {
+      "schema_version": 1, "project_id": "prj_sample", "base_revision": 0,
+      "output": {"width": 1080, "height": 1920, "fps": 30},
+      "scenes": [
+        {"id": "scene_price", "template_id": "chapter-title@1", "start_ms": 2000, "duration_ms": 2500, "props": {"title": "降价 30% ≠ 降到原价的 30%"}}
+      ],
+      "captions": {"enabled": true, "style_id": "basic-ass"},
+      "audio": {"preserve_original": true, "bgm_asset_id": null}
+    }
+  },
+  "settled": {"v": 1, "kind": "event", "event": "agent.settled", "run_id": "run_sample", "payload": {"attempt_id": "go-1", "ok": true}},
+  "review": {"revision": 1, "proposal_id": "prop_1", "scene_ids": ["scene_price"], "captions_enabled": true, "approved_revision": null},
+  "select": {"action": "select", "run_id": "run_sample", "revision": 1, "request_id": "ui_1", "scene_ids": [], "captions_enabled": true},
+  "after_select": {"revision": 2, "proposal_id": "prop_1", "scene_ids": [], "captions_enabled": true, "approved_revision": null},
+  "confirm": {"action": "confirm", "run_id": "run_sample", "revision": 2, "request_id": "ui_2"},
+  "alternative_regenerate": {"action": "regenerate", "run_id": "run_sample", "revision": 2, "request_id": "ui_3", "instruction": "请把标题改得更简洁，保留价格的区别。"}
+}

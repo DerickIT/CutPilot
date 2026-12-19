@@ -4,12 +4,28 @@
 `probe → transcribe → plan → render → compose → verify`。这不是通用 DAG 引擎。Render 阶段每个 scene 有独立 Artifact 状态。
 
 ## Run 与 Step 状态机
-Run：`created, running, failed, completed, cancelled, interrupted`。
+Run：`created, running, awaiting_confirmation, failed, completed, cancelled, interrupted`。
 Step：`pending, running, succeeded, failed, interrupted, invalidated`。
 - startup：原 `running` 但当前没有持有者 → 标记 `interrupted`；按输入指纹扫描已成功产物。
 - 手动点击 Resume：只从首个非成功阶段继续；如果已经 `running`，返回同一 run_id 或 `E_CONFLICT`，绝不重复收费。
 - Cancel：设置 cancel_requested，取消 context，等待/强制终止子进程树，标记 `cancelled`；成功缓存保留。
 - Retry：对 retryable 失败指数退避（最多 2 次自动），用户可以手动继续；未授权的重复 API 调用不得静默触发。
+
+## plan 审阅与恢复（ADR-011）
+
+| 触发 | Go 短事务与下一步 |
+|---|---|
+| 首次合法提交 | `runs.revision` 从 0 开始，每次新候选递增；写不可变候选、输入指纹、幂等回执和 `plan.proposed`。plan 尚未成功，不派发渲染。 |
+| 同一 attempt 已提交且成功 settled | 持久化完成标记，Run → `awaiting_confirmation`，plan Step → `pending`，记录 `plan.review_ready`；释放执行租约和 Pi Session。等待不占事务、进程或模型超时。 |
+| 选择或撤选 | 保留原候选，保存新选择、派生计划、哈希及递增版本；仍待确认。用户只改选择不调用 LLM。 |
+| 重新建议 | 仅用户主动发起；检查授权和租约，记录新需求、旧版本失效和新 attempt，回到 running/plan。复用仍有效的 transcript；失败不恢复旧确认。 |
+| 确认当前版本 | 在事务外复核实际素材与资源，在事务内比较当前输入指纹、revision、派生计划哈希与待确认状态；只允许一次条件更新。原子写批准记录、最终计划、plan succeeded、Run running、执行租约、回执、`plan.confirmed` 与 `stage.completed`。提交后才调度 render。 |
+| 待确认时重开或 Resume | 直接读取原选择和版本，Resume 不得批准；不标 interrupted、不重跑 ASR/LLM、不渲染。Cancel 终止该 Run，旧确认不得复活它。 |
+| 已确认后崩溃 | 失去持有者时标 interrupted。手动 Resume 重核批准与指纹，继续首个未成功步骤，不重复计费。过期或缺批准则阻断；可复核的候选回待确认，不再适用的候选要求用户主动重新建议。 |
+
+- 提交后、成功 settled 落库前崩溃：保留候选，标 interrupted，不猜测成功。先核对同 attempt 的持久化完成证据；无法证明时展示未完成、可能计费，允许明确放弃该尝试并发起新一轮分析，不静默重试或直接确认。已取消/被替代 attempt 的迟到事件不能推进状态。
+- 每次进入 render 或 compose（包括纯字幕、命中缓存和 Resume）均要求批准记录与当前 Run、revision、计划和输入一致；不接受 UI/Worker 布尔值。批准后不原地改计划，再创作走新 Run，保留历史 exports。`edit-plan.json` 由已批准的数据库快照导出；写文件中断可重建，不以文件作为批准凭证。
+- 以下 DDL 为基础示意而非完整迁移。实施时补齐 events/artifacts 到 runs 的外键、`(run_id,seq)` 索引、请求回执唯一键、单执行租约、attempt 和不可变审阅版本；至少保存 `(run_id,revision)` 唯一、候选 `(run_id,proposal_id)` 唯一及 payload hash、选择、输入/有效计划哈希、批准版本与时间。不得用候选文件或进度事件替代这些记录。
 
 ## 必须使用 SQLite 的最小表
 ```sql
@@ -55,14 +71,14 @@ Note：`steps` 的 Render 分项建议用 `step_key=render:scene_01`；主渲染
 ## 输入哈希设计
 - Probe：源文件内容 SHA256 或可靠样本指纹（Alpha 倾向全文件 SHA256）。
 - Transcribe：音频 SHA256 + ASR provider/model/language/参数。
-- Plan：transcript hash + instruction + templates catalog version + model id + prompt version。
+- Plan：源内容和 transcript hash + instruction + 已验证模板及资源版本 + 模型配置标识（无密钥）+ prompt/内置 Skill 版本 + 输出预设。缓存命中复用候选，不继承其他 Run 的批准。
 - Render(scene)：template code hash + props canonical hash + fps/resolution/duration_frames + renderer version + fonts hash。
 - Compose：源视频 hash + edit-plan hash + overlay hashes + 字幕文件 hash + FFmpeg version + 音频配置。
 - Verify：output video sha256 + validation profile version。
 
 ## 外部调用语义
-- API 超时后是否收费不可知。Pi Agent 原因重试可能产生重复 LLM 消耗；如果 `plan.submit` 已成功则禁止重新规划；ASR 仅在没有可校验 transcript 缓存时重试。
-- 计划提交幂等：`proposal_id` + `run_id` 唯一；同 ID 不同 payload 返回 E_CONFLICT；在同一事务中保存 EditPlan revision 与 stage succeeded。
+- API 超时后是否收费不可知。Pi Agent 原因重试可能产生重复 LLM 消耗；如果 `plan.submit` 已成功则禁止恢复路径自动重新规划；ASR 仅在没有可校验 transcript 缓存时重试。
+- 计划提交幂等：`proposal_id` + `run_id` 唯一；同 ID 不同 payload 返回 E_CONFLICT；同一事务先保存候选 revision 和回执；只有用户确认事务能写 plan succeeded。
 - `events` 中成功关键事件与 Step 状态同事务；纯 progress 可节流（例如每 250ms 一次）并允许丢弃，不影响恢复。
 
 ## 故障注入验收

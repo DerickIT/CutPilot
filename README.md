@@ -6,7 +6,7 @@
 Go + Wails 3 + Svelte 5 客户端，内置 Pi SDK Agent（Node Worker），通过 ASR 获取用户口播内容，由 Agent 规划少量 Remotion 动效，FFmpeg 本机合成视频。无时间线编辑器。用户可查看可公开的决策摘要、工具事件和合成进度，失败后按阶段恢复。交付可安装的 Windows NSIS 安装程序。
 
 ## 三个已确定决策
-- 默认自动规划执行；破坏性剪切、覆盖、删除原素材等操作必须确认，Alpha 实际不支持删除原素材。
+- [ADR-011](docs/adr/011-guided-editing.md)：自动分析并提出建议，由用户选择、补充并确认当前版本后自动执行。云数据授权与制作确认互不替代；Alpha 不支持破坏性剪切、覆盖或删除原素材。
 - Remotion 仅负责动效短片；Go 管理 FFmpeg 最终合成。
 - 两天内以离线运行依赖完备的 Windows 独立安装包为目标；云端 AI 请求仍需网络及用户 Key。
 
@@ -23,6 +23,7 @@ Go + Wails 3 + Svelte 5 客户端，内置 Pi SDK Agent（Node Worker），通�
 10. `docs/10-TWO-DAY-PLAN.md`：实施顺序和降级
 11. `docs/16-REPO-STRUCTURE.md`：推荐完整目录层级
 12. `AGENTS.md`、`CLAUDE.md`、`docs/11-DEV-REVIEW-PROTOCOL.md`
+13. [协作剪辑设计与六项调研](docs/18-GUIDED-EDITING.md)：剪辑知识、模板准入、用户审阅和质量策略；接口以 04、恢复以 05、验收以 09 为准。均为实现目标，不表示已完成业务开发。
 
 ## UI 设计依据
 
@@ -36,7 +37,7 @@ Go + Wails 3 + Svelte 5 客户端，内置 Pi SDK Agent（Node Worker），通�
 - **当前 ZIP 是全套规划、示例 Schema、Windows 检查脚本与提示词，不声称已实现 Wails 程序。**
 
 ## 最小闭环
-导入 30–60 秒中文 MP4 → ffprobe → ASR → Pi 提交合法 EditPlan → Remotion 生成 1 个 Alpha Overlay → FFmpeg 保留原音叠加 Overlay/基础字幕 → ffprobe 验证 → 保存 Run/Step/Artifact → 关闭重开可恢复。
+导入 30–60 秒中文 MP4 → ffprobe → 主动授权 → ASR → Pi 提交有依据的候选方案 → 用户选择并确认 → Remotion 生成 1 个 Alpha Overlay → FFmpeg 保留原音叠加 Overlay/基础字幕 → ffprobe 验证 → 保存 Run/Step/Artifact → 关闭重开可恢复。
 
 ## 不做
 完整视频参考风格复刻、MotionGit 模板安装、任意模型生成执行 JS、TTS、生图、复杂口误剪辑、多轨时间线、云端渲染、用户账户、自动更新、跨平台正式发行。

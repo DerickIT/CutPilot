@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cutpilot.local/schemas/review-command-v1.json",
+  "title": "Wails RunService.ReviewPlan input only; never a Pi tool",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "request_id", "revision", "action"],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "request_id": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 1},
+    "action": {"enum": ["select", "regenerate", "confirm"]},
+    "scene_ids": {
+      "type": "array", "uniqueItems": true, "maxItems": 8,
+      "items": {"type": "string", "pattern": "^scene_[a-zA-Z0-9_-]+$"}
+    },
+    "captions_enabled": {"type": "boolean"},
+    "instruction": {"type": "string", "minLength": 1, "maxLength": 2000}
+  },
+  "oneOf": [
+    {"properties": {"action": {"const": "select"}}, "required": ["scene_ids", "captions_enabled"], "not": {"required": ["instruction"]}},
+    {"properties": {"action": {"const": "regenerate"}}, "required": ["instruction"], "not": {"anyOf": [{"required": ["scene_ids"]}, {"required": ["captions_enabled"]}]}},
+    {"properties": {"action": {"const": "confirm"}}, "not": {"anyOf": [{"required": ["scene_ids"]}, {"required": ["captions_enabled"]}, {"required": ["instruction"]}]}}
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## 状态与依据
 
-2026-12-19：按用户要求阅读并将新增 `ui-design/` 纳入项目规格。本轮仅同步文档，不代表 UI、后端绑定、真实媒体流程或独立 QA 已实现/通过；开始代码实现仍等待用户指示。不修改 ADR-001–010 的冻结范围，不新增 Schema 或 RPC 方法。
+2026-12-19：初次纳入 `ui-design/` 仅同步设计基线。后续 ADR-011 单独调整 P03/P04 的建议与确认行为，补充 04 的候选与审阅契约，不修改 ADR-001–010。下方初次检查记录为历史记录，不代表应用已实现或验收。
 
 必读来源：
 - `ui-design/README.md`：设计交付包边界与阅读顺序。
@@ -19,6 +19,7 @@
 
 | 设计包中的示意/缺项 | 实施要求与依据 |
 |---|---|
+| 03 图“默认自动执行”、04 图提交后直接渲染 | 后续 [ADR-011](adr/011-guided-editing.md) 覆盖该行为。P03 获取建议，P04 在 plan 卡选择、补充和独立确认。03/04 仍是布局基准，新增待确认态须提供单独截图。D02 不批准制作。 |
 | `MP4 / MOV`、2–4 分钟示例项目 | Alpha 正式验收仍为 30–60 秒 H.264/AAC MP4（PRD、媒体规格）；UI 不将 MOV 或更长素材显示为已承诺支持。非验收范围输入须明确提示限制，不悄悄扩大兼容声明。 |
 | 章节、关键词、研究卡片三个模板 | P0 至少 `chapter-title@1`；关键词为 P1，研究卡片不是已定义能力。不在真实模板列表冒充已安装。必须由真实模板 Catalog 决定展示；用户要求不支持效果时给出限制说明。 |
 | 日志中的 `editplan.submit` | 实际受控工具为 `plan.submit`；示例文案不能引入第二个方法名。 |
@@ -43,11 +44,11 @@
 | P01 首次启动 | checking/loading、ready、degraded、blocked；重新检测、选择存储位置、按真实条件继续配置；离线可查看已有项目 | RuntimeStatus；目录选择/验证/保存契约待补全 |
 | P02 首页 | empty、loaded、missing_source；真实项目卡、创建、打开/继续、重定位 | ProjectService.List/Get/Relink；文件选择经 Go/Wails 原生对话框接入 |
 | P03 工作台 | idle、validating、starting、error；源视频播放、提示词、内置模板、启动校验、D02；顶部和卡片启动按钮共用防重复入口 | ProjectService.Get、RunService.Start；面向 UI 的模板 Catalog 绑定待补全，Node→Go templates.list 不能直接给前端调用 |
-| P04 执行/结果 | running、failed、interrupted、completed、cancelled；六阶段、计划、真实进度、公开摘要/工具/日志、取消/继续、刷新重连 | RunService.GetSnapshot/ListEvents/Cancel/Resume + Wails events；计划、产物/统计和错误摘要字段需在快照契约中明确 |
+| P04 执行/结果 | running、awaiting_confirmation、failed、interrupted、completed、cancelled；六阶段、建议取舍、确认、真实进度、公开摘要/工具/日志、取消/继续、刷新重连 | RunService.GetSnapshot/ListEvents/ReviewPlan/Cancel/Resume + Wails events；ReviewPlan 为 ADR-011 新增设计，尚未实现；产物/统计和错误摘要字段仍需细化 |
 | P05 AI 设置 | key_missing、testing、pass、failed；LLM 与 ASR 独立配置/测试、真实保存反馈与授权状态 | GetPublicConfig、SaveLLMProfile、SaveASRProfile、TestLLM、TestASR、SetSecret、DeleteSecret；隐私/预算设置的持久化字段待明确 |
 | P06 环境与存储 | ready、degraded、insufficient_space、busy；真实组件、目录、用量、D05、脱敏诊断 | RuntimeStatus；存储/缓存统计、安全清理、诊断导出逻辑绑定待补全 |
 | D01 导入 | 选择/拖放本地视频、取消、校验/探测、失败反馈、成功后取得真实 project_id；进行中防重复 | CreateFromVideo；文件选择/拖放与预探测反馈流程待细化，不凭前端扩展名认定媒体有效 |
-| D02 云隐私授权 | 分 ASR 音频、LLM 转写/最小上下文说明，未勾选禁用开始；同意/拒绝/返回设置；模型/ASR 测试外发也遵循隐私规则 | 授权必须在 Go 校验并持久化，配置变更后的授权适用范围/失效规则待明确；不得只用前端 boolean 放行 |
+| D02 云隐私授权 | 分 ASR 音频、LLM 转写/最小上下文说明，未勾选禁用开始；同意/拒绝/返回设置；模型/ASR 测试外发也遵循隐私规则 | 授权必须在 Go 校验并持久化，变更接收方/端点/模型/数据范围按 15 重获授权；不得只用前端 boolean 放行 |
 | D03 失败恢复 | 真实错误码、原因、可复用与待重试产物、技术日志、继续；关闭弹窗仍可在页面看到错误/继续入口 | GetSnapshot、Resume；继续前重新校验缓存，不能仅按文件存在标可复用；无法恢复时解释原因而非无条件重试 |
 | D04 导出完成 | verify 成功后的真实成片、时长/画幅/编码、返回项目、打开输出目录；缺失/不可播给出提示/回退 | 产物引用经 Go 校验；受限目录打开/系统播放接口待补全，不把任意路径或 shell 暴露给 UI |
 | D05 清理缓存 | 真实候选大小、取消/确认、busy、实际清理结果；排除源素材/权威工程数据/exports/活动引用 | 安全清理 binding 尚未定义；需要 Go 校验允许目录和活动引用，不能由 UI 发任意待删除路径 |

@@ -14,12 +14,16 @@
 - 网络错误、401、文件过大应有专门错误码与恢复 UI；超过服务大小上限的音频 P0 要明确告知，P1 支持分块。
 
 ## EditPlan → Render
-- Agent 提交模板 ID、时间范围、props；Go 校验、转换 `durationFrames=ceil(duration_ms*fps/1000)`；不要浮点多轮累加。
+- 产品链路仅使用 Go 核验过的当前已批准计划，候选不可触发渲染或合成。Agent 提交模板 ID、时间范围、props；Go 校验、转换 `durationFrames=ceil(duration_ms*fps/1000)`；不要浮点多轮累加。
 - 模板必须是确定性 React/Remotion Composition；依赖帧号而非 Date.now()、网络请求、随机数。
 - Alpha 最少 `chapter-title@1`：入场/停留/退场，中文字体已打包，透明背景。
 - Node Worker 缓存 Remotion bundle；Render 每次调用仅执行一个 scene，按 job ID 发 progress；源视频不经过 Remotion。
 - 优先验证 ProRes 4444 + Alpha 正确性；如果打包/编码冲突，可以按 ADR 选择 VP9 Alpha 或 PNG 序列，但必须由 QA 使用真实 Alpha 检查。
 - Alpha 采用 1 个渲染并发，防止 Chromium + FFmpeg 过度占内存。
+
+### 效果优先的验证基线
+- 先用 5 秒、30fps 的真实中文章节标题做 150 帧试渲染，候选参数和版本证据见 [18](18-GUIDED-EDITING.md)。按局部帧号控制入场、停留、退场，固定字体与资源；中文长标题先测量再分行，不能靠裁切塞进画面。预览来自同一模板真实渲染产物，不在 Svelte 复刻一套动画。
+- 解码透明层检查全透明区、过渡半透明像素和实色文字，分别叠加深浅背景检查黑边、闪帧、入退场和字幕安全区；横竖画幅都测。字体未加载、字形缺失或效果不可用要报错，不以系统随机回退、静态卡片或减帧冒充成功。进度条按 [14](14-QUALITY-OBSERVABILITY.md) 区分成图、编码与合成。
 
 ## FFmpeg 合成
 管线：源视频标准化 → ASS 字幕（文本来源 ASR） → 透明动效 overlay（根据场景 start_ms） → 保留源人声 → 可选 BGM（P1） → 编码 MP4。最终音视频时长应在 1 帧或合理容差内对齐。字幕字体包内可商用，禁止默默使用无法分发的字体。
