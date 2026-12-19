@@ -40,6 +40,7 @@ type ProductionExport struct {
 	FFmpeg, FFprobe string
 	ProjectDir      string
 	Render          Render
+	Verified        func(context.Context, media.Overlay) error
 	Stage           Stage
 	Live            Live
 }
@@ -179,6 +180,11 @@ func (job ProductionExport) run(ctx context.Context, state *ReviewState, inputs 
 		overlay := media.Overlay{Path: outputPath, Scene: scene}
 		if err := media.VerifyOverlay(ctx, job.FFmpeg, job.FFprobe, inputs.Project, overlay); err != nil {
 			return none, err
+		}
+		if job.Verified != nil {
+			if err := job.Verified(ctx, overlay); err != nil {
+				return none, err
+			}
 		}
 		overlays = append(overlays, overlay)
 	}
