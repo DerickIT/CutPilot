@@ -69,12 +69,13 @@ func (a AIProviderAccess) VerifiedLLM() bool {
 	key, err := a.s.vault.Get("llm")
 	return err == nil && a.s.llmStatusLocked(key) == "pass"
 }
-func llmTestEndpoint(base string) string {
-	endpoint := strings.TrimRight(base, "/")
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		endpoint += "/chat/completions"
-	}
-	return endpoint
+// Pi appends the route itself. Accept either form in Settings but bind both
+// diagnostic and analysis consent to the actual POST endpoint.
+const chatRoute = "/chat/completions"
+
+func llmEndpoint(base string) string {
+	base = strings.TrimSuffix(strings.TrimRight(base, "/"), chatRoute)
+	return strings.TrimRight(base, "/") + chatRoute
 }
 func llmTransport() *http.Transport {
 	protocols := new(http.Protocols)
@@ -190,7 +191,7 @@ func (s *AIService) TestLLM(ctx context.Context) (result LLMTestResult, err erro
 		defer direct.CloseIdleConnections()
 		transport = direct
 	}
-	endpoint := llmTestEndpoint(p.BaseURL)
+	endpoint := llmEndpoint(p.BaseURL)
 	send := func(payload map[string]any) (llmReply, error) {
 		var reply llmReply
 		payload["model"] = p.Model

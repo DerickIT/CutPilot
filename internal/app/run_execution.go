@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"cutpilot/internal/consent"
@@ -39,7 +40,7 @@ func (s *RunService) analyze(ctx context.Context, a *execution, p domain.Project
 func (s *RunService) sameGeneration(a *execution) bool {
 	s.ai.s.mu.Lock()
 	defer s.ai.s.mu.Unlock()
-	return a.generation == s.ai.s.llmRevision && a.scope.Model == s.ai.s.config.LLM.Model && a.scope.Endpoint == s.ai.s.config.LLM.BaseURL
+	return a.generation == s.ai.s.llmRevision && a.scope.Model == s.ai.s.config.LLM.Model && a.scope.Endpoint == llmEndpoint(s.ai.s.config.LLM.BaseURL)
 }
 func (s *RunService) authorized(ctx context.Context, a *execution) bool {
 	if s.gate == nil || !s.ai.VerifiedLLM() {
@@ -77,7 +78,7 @@ func (s *RunService) plan(ctx context.Context, a *execution, instruction string)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 125*time.Second)
 	defer cancel()
-	err = s.client.StartPlanning(ctx, a.attempt, worker.PlanningRequest{RunID: a.id, ProjectID: a.project, Instruction: instruction, ModelProfileID: "primary", Profile: worker.PlanningProfile{ModelID: profile.Model, BaseURL: profile.BaseURL, APIKey: key, MaxOutputTokens: 4096}})
+	err = s.client.StartPlanning(ctx, a.attempt, worker.PlanningRequest{RunID: a.id, ProjectID: a.project, Instruction: instruction, ModelProfileID: "primary", Profile: worker.PlanningProfile{ModelID: profile.Model, BaseURL: strings.TrimSuffix(a.scope.Endpoint, chatRoute), APIKey: key, MaxOutputTokens: 4096}})
 	key = ""
 	if err != nil {
 		s.settle(a, false)

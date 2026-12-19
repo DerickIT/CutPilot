@@ -73,6 +73,27 @@ func TestAIConfigPersistsAndRejectsUnsafeEndpoints(t *testing.T) {
 		t.Fatal("private project data leaked")
 	}
 }
+func TestLLMDiagnosticAndAnalysisShareEndpointNotConsent(t *testing.T) {
+	s, _, _ := newTestAI(t)
+	ctx := context.Background()
+	const endpoint = "https://example.invalid/v1/chat/completions"
+	for _, base := range []string{"https://example.invalid/v1", "https://example.invalid/v1/", endpoint, endpoint + "/"} {
+		p := llmProfile()
+		p.BaseURL = base
+		if err := s.SaveLLMProfile(p); err != nil {
+			t.Fatal(err)
+		}
+		test, err := ProviderAccess(s).Scope(ctx, "", "llm", "test")
+		if err != nil || test.Endpoint != endpoint || test.Data != consent.Sample {
+			t.Fatalf("diagnostic scope for %q: %+v %v", base, test, err)
+		}
+		analysis, err := ProviderAccess(s).Scope(ctx, "project-a", "llm", "analysis")
+		if err != nil || analysis.Endpoint != endpoint || analysis.Data != consent.Planning || analysis.Purpose == test.Purpose {
+			t.Fatalf("planning scope for %q: %+v %v", base, analysis, err)
+		}
+	}
+}
+
 func TestAIConsentRecomputesLiveScopeAndDoesNotConfirmProduction(t *testing.T) {
 	s, gate, _ := newTestAI(t)
 	ctx := context.Background()

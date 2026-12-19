@@ -35,6 +35,8 @@ I3：`transcript.get` 可传全局零基 `cursor`，返回 `segments[{index,star
 
 `agent.start` 的 request ack 只是接收成功；Agent 最终完成以 `agent.settled` 和已提交合法 Plan 为准。Pi 事件映射到 Go 持久化事件时不得把原始内部推理文本当契约。
 
+模型设置可填 HTTPS 基地址或完整的 `/chat/completions` 地址。Go 将两种输入统一为实际 POST 端点，分别用于诊断和工程分析的 D02 授权（两种用途不得互用）；传给 Pi 的 `profile.base_url` 去掉该路由，由 SDK 追加一次。只绑定过基地址的旧授权须重新确认。
+
 ## 提议与确认（ADR-011，设计契约）
 
 JSONL 信封仍为 v1，`worker.hello` 双方须协商 `guided_review_v1` 能力；缺失则禁止启动该规划流程，不回退为自动渲染。五个工具不增加确认权限。Go 以 `agent.start` 的请求 ID 标识规划 attempt；由 Worker 桥接层（非模型）将其作为 `attempt_id` 注入本次 `plan.submit` 参数和 `agent.settled` 的 payload，成功结束需 `ok:true`。Go 核对当前连接、Run、attempt，拒绝过期提交与事件。`project.get` 只读返回当前 Run 的 `base_revision`、画幅、时长等最小上下文；`transcript.get` 分页保留全局零基段号。

@@ -242,15 +242,15 @@ func (s *AIService) scope(ctx context.Context, projectID, kind, purpose string) 
 	if err := validateProfile(kind, p, false); err != nil {
 		return consent.Scope{}, err
 	}
+	if kind == "llm" {
+		p.BaseURL = llmEndpoint(p.BaseURL)
+	}
 	hash := ""
 	if purpose == "test" {
 		if projectID != "" {
 			return consent.Scope{}, consent.ErrDenied
 		}
 		data = consent.Sample
-		if kind == "llm" {
-			p.BaseURL = llmTestEndpoint(p.BaseURL)
-		}
 	} else if purpose == "analysis" {
 		if s.sourceHash == nil || projectID == "" {
 			return consent.Scope{}, errAIUnavailable

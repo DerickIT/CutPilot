@@ -67,7 +67,7 @@ func TestGuidedOfflinePipeline(t *testing.T) {
 		}
 		return p.SourceHash, nil
 	}
-	profile := AIProfile{Provider: "Offline", Protocol: "openai-compatible", BaseURL: "https://offline.invalid/v1", Model: "offline-model"}
+	profile := AIProfile{Provider: "Offline", Protocol: "openai-compatible", BaseURL: "https://offline.invalid/v1/chat/completions/", Model: "offline-model"}
 	if ai.SaveLLMProfile(profile) != nil || ai.SetSecret("llm", "synthetic-key") != nil || ai.SetSecret("asr", "synthetic-key") != nil {
 		t.Fatal("synthetic configuration")
 	}
@@ -80,6 +80,9 @@ func TestGuidedOfflinePipeline(t *testing.T) {
 	}
 	checks := 0
 	ai.testTransport = diagnosticTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://offline.invalid/v1/chat/completions" {
+			t.Fatal("diagnostic did not use the planning endpoint")
+		}
 		if r.Header.Get("Authorization") != "Bearer synthetic-key" {
 			t.Fatal("unexpected diagnostic credential")
 		}
