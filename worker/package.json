@@ -1,0 +1,9 @@
+{
+  "name": "cutpilot-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/main.ts --target=node --format=esm --outfile=dist/main.mjs",
+    "test": "node --test test/worker.test.mjs"
+  }
+}
