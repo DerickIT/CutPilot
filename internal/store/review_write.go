@@ -116,7 +116,7 @@ func UpdateReview(ctx context.Context, dbPath, runID, ownerID string, change fun
 		default:
 			return workflow.ErrConflict
 		}
-		if err := persistChange(ctx, tx, &before, s, now); err != nil {
+		if err := persistChange(ctx, tx, &before, s, now, effects.Dispatch == workflow.ContinueApproved); err != nil {
 			return err
 		}
 		return appendEvents(ctx, tx, s, now, effects.Events)
@@ -137,8 +137,30 @@ func insertAttempt(ctx context.Context, tx *sql.Tx, s *workflow.ReviewState, now
 		VALUES(?,?,?,?,?,?,'running',?)`, s.RunID, s.AttemptID, s.ConnectionID, s.Revision, s.Instruction, s.InputHash, now)
 }
 
-func persistChange(ctx context.Context, tx *sql.Tx, before, s *workflow.ReviewState, now string) error {
+func persistChange(ctx context.Context, tx *sql.Tx, before, s *workflow.ReviewState, now string, resetProduction bool) error {
 	var added int
+	if s.Status == workflow.Interrupted || s.Status == workflow.Cancelled {
+		if _, err := tx.ExecContext(ctx, `UPDATE steps SET status='interrupted',updated_at=?
+			WHERE run_id=? AND step_key IN ('render','compose','verify') AND status='running'`, now, s.RunID); err != nil {
+			return err
+		}
+	}
+	if resetProduction {
+		// Only render:<scene> artifacts survive. Compose/verify depend on a
+		// private temporary directory that is never trusted after a restart.
+		if before.Status != workflow.Interrupted || s.Status != workflow.Running || !approved(s) {
+			return workflow.ErrConflict
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM steps WHERE run_id=? AND step_key IN ('compose','verify')`, s.RunID); err != nil {
+			return err
+		}
+		if err := execOne(ctx, tx, `INSERT INTO steps(run_id,step_key,status,input_hash,attempts,updated_at)
+			VALUES(?,'render','running',?,1,?) ON CONFLICT(run_id,step_key) DO UPDATE SET
+			status='running',input_hash=excluded.input_hash,attempts=steps.attempts+1,updated_at=excluded.updated_at,
+			artifact_id=NULL,last_error=NULL`, s.RunID, productionKey(s), now); err != nil {
+			return err
+		}
+	}
 	if s.AttemptID != before.AttemptID {
 		if err := insertAttempt(ctx, tx, s, now); err != nil {
 			return err
