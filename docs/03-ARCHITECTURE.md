@@ -35,9 +35,10 @@ flowchart TD
 ## Go 服务接口（逻辑签名）
 ```go
 type ProjectService interface {
-    CreateFromVideo(ctx context.Context, path string) (Project, error)
+    PickVideo(ctx context.Context) (*VideoSelection, error)
+    CreateFromVideo(ctx context.Context, token, name string) (ProjectSummary, error)
     List(ctx context.Context) ([]ProjectSummary, error)
-    Get(ctx context.Context, projectID string) (Project, error)
+    Get(ctx context.Context, projectID string) (ProjectSummary, error)
     Relink(ctx context.Context, projectID, sourcePath string) error
 }
 type RunService interface {
@@ -49,6 +50,8 @@ type RunService interface {
     Resume(ctx context.Context, runID string) error
 }
 ```
+
+D01 本机导入绑定（不属于 Node RPC）：原生窗口选择后由 Go 只读探测，取消返回 `null`。例如 `PickVideo()` → `{token:"<opaque>",filename:"示例.mp4",duration_ms:30000,width:1920,height:1080,warnings:[]}`，随后 `CreateFromVideo("<opaque>","示例")`。每个窗口实例使用独立服务，仅保留最近选中的一个随机 token，有效期 10 分钟；创建时独占消费并重验源 SHA256。显示名去前后空白后 1–120 个字符，不参与路径拼接。项目目录由 Go 生成；只返回本机 UI 需要的 Project 字段及 `missing_source`。`SettingsService.RuntimeStatus()` 返回组件 `{name,available,detail}` 数组。重定位为待接入逻辑签名，不能暴露任意路径访问。
 
 ## 关键跨进程逻辑
 - UI 请求分析 → Go 核对授权并 `RunService.Start` → probe/transcribe → Node `agent.start` → Pi 读工程、转写及模板并 `plan.submit` → Go 校验、持久化候选并核对 settled → 释放执行资源，等待用户选择。只有 `ReviewPlan(confirm)` 批准当前版本后才进入 render（无场景则零任务）→ Go 合成 → 校验发布。确认只在 UI→Go 边界，Worker 无此方法。

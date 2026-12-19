@@ -24,7 +24,7 @@ UI 实施必须对照 `ui-design/DESIGN-SYSTEM.md`、`PAGE-INTERACTIONS.md`、`A
 | A02 | 独立安装 | 在干净 Win11 x64 VM 安装，不安装 Go/Node/Bun/FFmpeg，启动成功；截图 + 安装日志 |
 | A03 | 首启配置 | Key 通过系统凭证保存；重启后识别已配置但不回显，搜索日志无明文 |
 | A04 | LLM 工具回环 | 真实 LLM 选择模型调用 echo / 非破坏性测试工具，展示成功回执与请求耗时 |
-| A05 | 导入 | 导入 30–60 秒 H.264/AAC MP4，ffprobe 信息正确，源文件 hash 不变 |
+| A05 | 导入 | 导入 30–60 秒 H.264/AAC MP4，ffprobe 信息正确，源文件 hash 不变；检查取消、HDR/VFR 警告、路径冒充 token、超时、换片和并发双击不得导致误导入或重复建库 |
 | A06 | ASR | 真实 Groq 请求返回 segments 时间戳，结果缓存并可查看；无音轨输入给出明确错误 |
 | A07 | Pi Agent 与用户确认 | 真实 Agent 从 transcript 和 template list 生成合规候选及依据，核对工具记录；按下文 C01–C07 检查选择、确认、恢复。保留标题并确认，继续 A08–A09 |
 | A08 | Remotion | 至少一个 title overlay 经 Node Worker 渲染成功，透明背景检查通过 |
