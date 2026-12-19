@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Executable,
     [string]$RuntimeDir,
-    [string]$ScreenshotDir
+    [string]$ScreenshotDir,
+    [switch]$SyntheticProject
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -62,6 +63,10 @@ function Element($label) {
         if ($null -ne $el) {return $el}
         Start-Sleep -Milliseconds 200
     }
+    if ($SyntheticProject) {
+        Capture 'missing-control'
+        Write-Host 'Captured isolated synthetic project window for diagnosis.'
+    }
     throw ('Missing control: '+$label)
 }
 function InvokeControl($label) {
@@ -69,11 +74,57 @@ function InvokeControl($label) {
     $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Write-Output ('Invoked '+$label)
 }
+# Chromium may replace the accessible name of <video>. Scope all actions to
+# its labelled group and prove the native seek bar advances, not just metadata.
+function TestPlayer($groupLabel, $name) {
+    $group = Element $groupLabel
+    function MediaChild($names) {
+        for ($i=0; $i -lt 30; $i++) {
+            foreach ($text in $names) {
+                $cond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$text)
+                $child = $group.FindFirst([Windows.Automation.TreeScope]::Descendants,$cond)
+                if ($null -ne $child) {return $child}
+            }
+            Start-Sleep -Milliseconds 150
+        }
+        Capture 'missing-media'
+        throw ('Missing media control: '+$names[0])
+    }
+    function Press($names) {
+        (MediaChild $names).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    Press @('mute',(Label '\u9759\u97f3'))
+    $bar = MediaChild @('video time scrubber',(Label '\u89c6\u9891\u65f6\u95f4\u6ed1\u5757'))
+    $range = $bar.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+    if ([Math]::Abs($range.Current.Maximum - 30) -gt 0.1) {throw 'Invalid media duration'}
+    $range.SetValue(2.5)
+    for ($i=0; $i -lt 30 -and [Math]::Abs($range.Current.Value - 2.5) -gt 0.2; $i++) {Start-Sleep -Milliseconds 100}
+    if ($i -eq 30) {throw 'Seek failed'}
+    Capture $name
+    Press @('play',(Label '\u64ad\u653e'))
+    # A focused Chromium seek bar can keep its previous UIA value during
+    # playback. Read the player's actual timeupdate clock instead.
+    $clock = MediaChild @((Label '\u5f53\u524d 00:04'),(Label '\u5f53\u524d 00:05'))
+    Write-Output ($name+' '+$clock.Current.Name)
+    Press @('pause',(Label '\u6682\u505c'))
+    [void](MediaChild @('play',(Label '\u64ad\u653e')))
+    Write-Output ('PASS '+$name+' muted, sought to 2.5s, played past 4s and paused')
+}
 # Escapes keep labels readable by Windows PowerShell 5.1 without a UTF-8 BOM.
 function Label($s) {return [regex]::Unescape($s)}
 $import = Label '\u5bfc\u5165\u53e3\u64ad\u89c6\u9891'
 $ai = Label 'AI \u6a21\u578b\u914d\u7f6e'
 $runtime = Label '\u8fd0\u884c\u73af\u5883'
+if ($SyntheticProject) {
+    if (!$RuntimeDir) {throw 'Synthetic playback requires developer media tools'}
+    [void](New-Item -ItemType Directory -Path (Join-Path $dir 'local'))
+    $prior = $env:CUTPILOT_TEST_DESKTOP_SEED
+    try {
+        $env:CUTPILOT_TEST_DESKTOP_SEED = $dir
+        go test -mod=readonly -tags integration -count=1 -run '^TestGuidedOfflinePipeline$' -v ./internal/app
+        if ($LASTEXITCODE -ne 0) {throw 'Synthetic project generation failed'}
+    } finally { $env:CUTPILOT_TEST_DESKTOP_SEED = $prior }
+}
 $p = [Diagnostics.Process]::Start($info)
 try {
     for ($i=0;$i -lt 80;$i++) {
@@ -97,6 +148,25 @@ try {
         Capture 'import'
         InvokeControl (Label '\u53d6\u6d88')
         [void](Element $import)
+    }
+    if ($SyntheticProject) {
+        InvokeControl (Label '\u6253\u5f00\u9879\u76ee\uff1a\u79bb\u7ebf\u9a8c\u6536')
+        [void](Element (Label '\u65f6\u957f 00:30'))
+        TestPlayer (Label '\u539f\u7247\u9884\u89c8\u533a') 'original'
+        InvokeControl (Label '\u67e5\u770b\u6700\u8fd1\u4efb\u52a1')
+        [void](Element (Label '\u53ef\u9760\u4e8b\u4ef6\u8bb0\u5f55'))
+        $history = Element (Label '\u5df2\u6301\u4e45\u5316\u7684\u4efb\u52a1\u4e8b\u4ef6')
+        $text = $history.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}
+        $historyText = $text -join ' '
+        if (!$historyText.Contains((Label '\u5de5\u5177\u5b8c\u6210 \u00b7 \u63d0\u4ea4\u5236\u4f5c\u5efa\u8bae')) -or !$historyText.Contains('23 tokens')) {throw 'Missing tool completion or usage in event history'}
+        $duration = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,(Label '\u65f6\u957f 00:30'))
+        for ($i=0; $i -lt 40; $i++) {
+            if ($root.FindAll([Windows.Automation.TreeScope]::Descendants,$duration).Count -ge 2) {break}
+            Start-Sleep -Milliseconds 200
+        }
+        if ($i -eq 40) {throw 'Both videos must load 30-second metadata'}
+        TestPlayer (Label '\u6210\u7247\u9884\u89c8\u533a') 'result'
+        Write-Output 'PASS synthetic project, two media metadata reads and persisted tool history'
     }
     InvokeControl $ai
     [void](Element (Label '\u6d4b\u8bd5\u6a21\u578b\u8fde\u63a5'))

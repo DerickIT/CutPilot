@@ -8,6 +8,8 @@ function stream(calls) {
     index, id: `call_${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) },
   }));
   const chunk = { id: 'chatcmpl-offline', object: 'chat.completion.chunk', created: 1, model: 'offline-model',
+    // Synthetic counts exercise the provider → Pi → Go usage event path.
+    usage: { prompt_tokens: 17, completion_tokens: 6, total_tokens: 23 },
     choices: [{ index: 0, delta: { role: 'assistant', tool_calls }, finish_reason: 'tool_calls' }] };
   return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
     headers: { 'Content-Type': 'text/event-stream' },
