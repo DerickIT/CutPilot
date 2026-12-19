@@ -7,15 +7,28 @@
   import ImportDialog from './ImportDialog.svelte'
   import Workbench from './Workbench.svelte'
   import Runtime from './Runtime.svelte'
+  import AISettings from './AISettings.svelte'
+  import RunPage from './RunPage.svelte'
 
   const link = (id: string) => `#/project/${encodeURIComponent(id)}`
   let route = $state(location.hash || '#/')
-  let page = $derived<'home' | 'project' | 'runtime'>(
-    route === '#/settings/runtime' ? 'runtime' : route.startsWith('#/project/') ? 'project' : 'home'
+  let runRoute = $derived(/^(#\/project\/[^/]+)\/run\/([A-Za-z0-9_-]+)$/.exec(route))
+  let page = $derived<'home' | 'project' | 'run' | 'runtime' | 'ai'>(
+    route === '#/settings/runtime' ? 'runtime' : route === '#/settings/ai' ? 'ai' :
+    runRoute ? 'run' : route.startsWith('#/project/') ? 'project' : 'home'
   )
   let projects = $state<Project[]>([])
-  let current = $derived(projects.find(p => link(p.id) === route))
+  let current = $derived(projects.find(p => link(p.id) === (runRoute?.[1] ?? route)))
   let lastProject = $state('')
+  let lastRun = $state<{ projectID: string; href: string }>()
+  let projectLink = $derived(projects.some(p => p.id === lastProject) ? link(lastProject) : undefined)
+  let runLink = $derived(projectLink && lastRun?.projectID === lastProject ? lastRun.href : undefined)
+
+  function rememberRoute() {
+    if (!current) return
+    lastProject = current.id
+    if (runRoute) lastRun = { projectID: current.id, href: route }
+  }
   let loading = $state(true)
   let loadError = $state('')
   let importDialog!: ImportDialog
@@ -43,7 +56,7 @@
       // A successful import can supersede an older list request.
       if (id !== request) return
       projects = result ?? []
-      if (current) lastProject = current.id
+      rememberRoute()
     } catch (error) {
       if (id === request) loadError = errorMessage(error)
     } finally {
@@ -77,7 +90,7 @@
 
   async function navigate() {
     route = location.hash || '#/'
-    if (current) lastProject = current.id
+    rememberRoute()
     if (page === 'home') void refreshProjects()
     await tick()
     const main = document.querySelector('main')
@@ -93,7 +106,7 @@
 
 <svelte:window onhashchange={navigate} />
 
-<AppShell {page} projectLink={projects.some(p => p.id === lastProject) ? link(lastProject) : undefined} {status} {tone}>
+<AppShell {page} {projectLink} {runLink} {status} {tone}>
   {#if importing || notice}
     <div class="notice row" role="status">
       {importing ? '正在本机创建项目，请稍候…' : notice}
@@ -104,9 +117,13 @@
     <div class="page">
       {#if page === 'runtime'}
         <Runtime {components} {checking} {runtimeError} {checkRuntime} />
-      {:else if page === 'project'}
+      {:else if page === 'ai'}
+        <AISettings />
+      {:else if page === 'project' || page === 'run'}
         {#if loading}
           <p role="status">正在读取项目…</p>
+        {:else if current && runRoute}
+          <RunPage project={current} runID={runRoute[2]} />
         {:else if current}
           <Workbench project={current} />
         {:else}

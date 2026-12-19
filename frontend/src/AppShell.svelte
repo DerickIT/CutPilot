@@ -2,15 +2,16 @@
   import type { Snippet } from 'svelte'
   import Icon from './Icon.svelte'
 
-  let { page, projectLink, status, tone, children }: {
-    page: 'home' | 'project' | 'runtime'
+  let { page, projectLink, runLink, status, tone, children }: {
+    page: 'home' | 'project' | 'run' | 'runtime' | 'ai'
     projectLink?: string
+    runLink?: string
     status: string
     tone: string
     children: Snippet
   } = $props()
 
-  const titles = { home: '项目首页', project: '项目工作台', runtime: '运行环境与存储' }
+  const titles = { home: '项目首页', project: '项目工作台', run: '执行与结果', ai: 'AI 模型配置', runtime: '运行环境与存储' }
 </script>
 
 <svelte:head><title>{titles[page]} · CutPilot</title></svelte:head>
@@ -30,9 +31,17 @@
       {:else}
         <button disabled title="请先打开项目"><Icon name="spark" /><span>创作工作台</span><small>先选项目</small></button>
       {/if}
-      <button disabled title="执行与结果尚未接入"><Icon name="activity" /><span>执行与结果</span><small>暂未接入</small></button>
+      {#if runLink}
+        <a href={runLink} aria-label="执行与结果" title="执行与结果" aria-current={page === 'run' ? 'page' : undefined}>
+          <Icon name="activity" /><span>执行与结果</span>
+        </a>
+      {:else}
+        <button disabled title="请先打开项目中的制作任务"><Icon name="activity" /><span>执行与结果</span><small>先选任务</small></button>
+      {/if}
       <h2>偏好设置</h2>
-      <button disabled title="AI 模型配置尚未接入"><Icon name="cloud" /><span>AI 模型配置</span><small>暂未接入</small></button>
+      <a href="#/settings/ai" title="AI 模型配置" aria-label="AI 模型配置" aria-current={page === 'ai' ? 'page' : undefined}>
+        <Icon name="cloud" /><span>AI 模型配置</span>
+      </a>
       <a href="#/settings/runtime" title="运行环境" aria-label="运行环境" aria-current={page === 'runtime' ? 'page' : undefined}>
         <Icon name="settings" /><span>运行环境</span>
       </a>
