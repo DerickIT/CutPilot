@@ -23,6 +23,7 @@ type probeStream struct {
 	CodecName     string `json:"codec_name"`
 	Width, Height int
 	Duration      string
+	Frames        string `json:"nb_frames"`
 	AvgFrameRate  string `json:"avg_frame_rate"`
 	RFrameRate    string `json:"r_frame_rate"`
 	ColorTransfer string `json:"color_transfer"`
@@ -113,6 +114,12 @@ func parseProbe(data []byte) (Info, error) {
 	info := Info{
 		Width: video.Width, Height: video.Height, DurationMS: int64(math.Round(seconds * 1000)),
 		VideoStream: *video.Index, AudioStream: *audio.Index, Rotation: rotation, FPS: fps,
+	}
+	if frames, err := strconv.ParseInt(video.Frames, 10, 64); err == nil && frames > 0 {
+		info.VideoFrames = frames
+	}
+	if seconds, err := strconv.ParseFloat(audio.Duration, 64); err == nil && positiveFinite(seconds) && seconds < 86400 {
+		info.AudioDurationMS = int64(math.Round(seconds * 1000))
 	}
 	if rotation == 90 || rotation == 270 {
 		info.Width, info.Height = info.Height, info.Width

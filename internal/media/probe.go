@@ -18,14 +18,15 @@ import (
 // Info describes the selected streams. Width and Height are display dimensions
 // after rotation. Stream numbers are absolute ffmpeg stream indices.
 type Info struct {
-	Width, Height            int
-	DurationMS               int64
-	SHA256                   string
-	VideoStream, AudioStream int
-	Rotation                 int
-	FPS                      float64
-	BitRate                  int64
-	Warnings                 []string
+	Width, Height               int
+	DurationMS, AudioDurationMS int64
+	VideoFrames                 int64
+	SHA256                      string
+	VideoStream, AudioStream    int
+	Rotation                    int
+	FPS                         float64
+	BitRate                     int64
+	Warnings                    []string
 }
 
 var (
@@ -120,7 +121,7 @@ func probeJSON(ctx context.Context, path string, file *os.File) ([]byte, error) 
 	cmd := exec.CommandContext(ctx, path,
 		"-v", "error", "-protocol_whitelist", "fd", "-f", "mov",
 		"-enable_drefs", "0", "-use_absolute_path", "0",
-		"-show_entries", "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,color_transfer,duration,sample_rate,channels:"+
+		"-show_entries", "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,color_transfer,duration,nb_frames,sample_rate,channels:"+
 			"stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation:"+
 			"format=format_name,duration,bit_rate:format_tags=major_brand",
 		"-of", "json", "-i", "fd:")

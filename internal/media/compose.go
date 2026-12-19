@@ -100,8 +100,7 @@ func ComposeCaptions(ctx context.Context, ffmpegPath, ffprobePath, workDir strin
 	if err != nil {
 		return "", err
 	}
-	delta := output.DurationMS - source.DurationMS
-	if output.Width != width || output.Height != height || output.FPS != 30 || output.Rotation != 0 || delta < -34 || delta > 34 {
+	if !validOutput(output, width, height, source.DurationMS) {
 		return "", ErrVerify
 	}
 	after, err := Probe(ctx, ffprobePath, project.SourcePath)
@@ -116,6 +115,17 @@ func ComposeCaptions(ctx context.Context, ffmpegPath, ffprobePath, workDir strin
 	}
 	keep = true
 	return result, nil
+}
+
+// At 30 fps the nearest millisecond introduces at most half a millisecond of rounding.
+func validOutput(output Info, width, height int, durationMS int64) bool {
+	if output.Width != width || output.Height != height || output.FPS != 30 || output.Rotation != 0 ||
+		output.VideoFrames != (output.DurationMS*30+500)/1000 {
+		return false
+	}
+	delta := output.DurationMS - durationMS
+	av := output.AudioDurationMS - output.DurationMS
+	return delta >= -34 && delta <= 34 && av >= -34 && av <= 34
 }
 
 func openComposeDir(path string) (*os.Root, error) {

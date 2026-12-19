@@ -17,6 +17,25 @@ import (
 	"cutpilot/internal/domain"
 )
 
+func TestRejectUnsyncedOrTruncatedExport(t *testing.T) {
+	out := Info{Width: 1920, Height: 1080, DurationMS: 30000, AudioDurationMS: 30000, VideoFrames: 900, FPS: 30}
+	valid := func() bool { return validOutput(out, 1920, 1080, 30000) }
+	if !valid() {
+		t.Fatal("rejected aligned audio")
+	}
+	for _, ms := range []int64{0, 29000, 30035} {
+		out.AudioDurationMS = ms
+		if valid() {
+			t.Fatal("accepted audio duration", ms)
+		}
+	}
+	out.AudioDurationMS = 30000
+	out.VideoFrames--
+	if valid() {
+		t.Fatal("accepted missing frame")
+	}
+}
+
 func TestComposeProgress(t *testing.T) {
 	var got []int64
 	r := strings.NewReader("out_time_us=N/A\nout_time_us=-42\nout_time_ms=5000000\nout_time_us=1234567\r\nout_time_us=1234000\nout_time_us=1\nout_time_us=30000888\nprogress=end\n")
