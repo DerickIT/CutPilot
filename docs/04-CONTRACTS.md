@@ -68,13 +68,17 @@ JSONL 信封仍为 v1，`worker.hello` 双方须协商 `guided_review_v1` 能力
 
 ## RunEvent 合同
 ```json
-{"seq":42,"run_id":"run_01","at":"2026-12-18T15:00:00Z","type":"render.progress","stage":"render","payload":{"scene_id":"scene_01","rendered_frames":34,"total_frames":66}}
+{"seq":42,"run_id":"run_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210","at":"2026-12-18T15:00:00Z","type":"agent.tool.finished","stage":"plan","payload":{"tool":"transcript.get","ok":true}}
 ```
-Go 写完关键事件的 SQLite 事务后再向 Wails 广播；UI `ListEvents(after_seq)` 可补齐丢失事件。`render.progress` 为可节流日志，`stage.completed` 为不可丢事务事件。
+Go 提交 SQLite 事务后才发送 Wails `cutpilot:run-changed`，仅携带 `{run_id}`。广播是刷新提示，可以重复或丢失。UI 先取快照，再从 0 或已读游标补齐，订阅后再查一次；事件超过快照 `last_seq` 时重读快照。`RunService.ListEvents(runID, afterSeq)` 返回 `seq > afterSeq` 的升序数组，每页最多 256 条，取本页末序号继续；同一工程的不同 Run 可造成序号间隙。切换任务不沿用游标。`render.progress` 为内存进度，不写可靠事件；`stage.completed` 与阶段状态同事务。
+
+`plan` 阶段公开投影：`agent.tool.started {tool}`、`agent.tool.finished {tool,ok}`、`agent.usage {input_tokens,output_tokens,total_tokens,cost?}`。只接受当前租约、连接及规划尝试；仅保留五个工具名和提供的用量，不保留调用 ID、入参、模型文本或凭据。无用量不推算。示例见 `contracts/examples/run-events.json`；`request` 和 `response` 仅用于对照，绑定实参为两个位置参数，返回值直接是 `response` 内的数组。
 
 ## Wails 绑定约定
-`ProjectService`: `PickVideo`, `CreateFromVideo`, `List`, `Get`, `Relink`；`PreviewService`: `Open`, `Close`；`RunService`: `Start`, `Latest`, `Readiness`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `RuntimeStatus`；`AIService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `PresentConsent`, `AcceptConsent`, `DismissConsent`, `RevokeConsent`。I3 未接入 `Relink/Cancel/Resume/TestASR`，不是已交付能力。`Latest(projectID)` 返回最近任务 ID 或空串；`Readiness(projectID)` 仅返回 `ready,reason,chapter_title,asr_consent,llm_consent`，ready 不代替同意。`Start` 成功返回 run ID。`TestLLM` 使用独立的一次合成测试授权，最多四次请求，结果仅在本进程且配置/密钥未变时有效。
+`ProjectService`: `PickVideo`, `CreateFromVideo`, `List`, `Get`, `Relink`；`PreviewService`: `Open`, `OpenOutput`, `Close`；`RunService`: `Start`, `Latest`, `Readiness`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `RuntimeStatus`；`AIService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `PresentConsent`, `AcceptConsent`, `DismissConsent`, `RevokeConsent`。I4 未接入 `Relink/TestASR`，不是已交付能力。`Latest(projectID)` 返回最近任务 ID 或空串；`Readiness(projectID)` 仅返回 `ready,reason,chapter_title,asr_consent,llm_consent`，ready 不代替同意。`Start` 成功返回 run ID。`TestLLM` 使用独立的一次合成测试授权，最多四次请求，结果仅在本进程且配置/密钥未变时有效。
 - 例如 `PreviewService.Open("prj_0123456789abcdef0123456789abcdef")` → `/media/<opaque>.mp4`。原片只在本机同源资产服务读取，支持 GET/HEAD 和 Range；切换时先撤销旧地址，失败不回退。离开时 `PreviewService.Close("/media/<opaque>.mp4")` 仅撤销匹配地址。不得将地址写入日志或传给 Worker。
+- `PreviewService.OpenOutput(projectID, runID)` 只接受 ID。Go 从同一工程 SQLite 读取对应批准、已完成的 verify 检查点和登记的 MP4，复核 exports 路径、大小、SHA256 后返回独立可撤销的同源 Range 地址。原片、成片各一个槽位；跨工程失效，不接受 UI 文件路径。
+- `RunService.Cancel(runID)` 取消本机或无占用的可取消任务；重复取消不重派发。已发出的云请求可能计费。`RunService.Resume(runID)` 只允许已批准、已中断、无执行者且输入复核通过的本地制作，提交租约后才派发；两个方法均无成功返回体。不在重开或补齐事件时重发云请求。
 - `SetSecret` 写入 Key 安全存储，不允许 `GetSecret` 直接回明文。
 - 所有长操作立刻返回 run_id/job_id；`Wails Events` 发增量；禁止 UI 阻塞同步等待整个视频编码。
 

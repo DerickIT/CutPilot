@@ -1,0 +1,8 @@
+{
+  "request": {"run_id":"run_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210","after_seq":39},
+  "response": [
+    {"seq":40,"run_id":"run_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210","at":"2026-12-18T14:59:59Z","type":"agent.tool.started","stage":"plan","payload":{"tool":"transcript.get"}},
+    {"seq":42,"run_id":"run_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210","at":"2026-12-18T15:00:00Z","type":"agent.tool.finished","stage":"plan","payload":{"tool":"transcript.get","ok":true}},
+    {"seq":43,"run_id":"run_0123456789abcdef0123456789abcdef_fedcba9876543210fedcba9876543210","at":"2026-12-18T15:00:01Z","type":"agent.usage","stage":"plan","payload":{"input_tokens":17,"output_tokens":6,"total_tokens":23}}
+  ]
+}

@@ -1,6 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { eventPage, describeEvent } from './runEvents.ts'
+import example from '../docs/contracts/examples/run-events.json' with { type: 'json' }
+
+test('the documented event page replays the tool pair and reported usage', () => {
+  const { request, response } = example
+  const page = eventPage(response, request.run_id, request.after_seq)
+  assert.deepEqual(page.map(e => e.seq), [40, 42, 43])
+  assert.deepEqual(page.map(describeEvent), [
+    '工具开始 · 读取转写', '工具完成 · 读取转写', '模型用量 · 输入 17 / 输出 6 / 总计 23 tokens',
+  ])
+})
+
 const row = (seq: number) => ({seq, run_id: 'run_test', at: 'now', type: 'stage.started', payload: {}})
 test('event replay accepts project-global sequence gaps and resumes exclusively', () => {
   assert.deepEqual(eventPage([row(2), row(6)], 'run_test', 0).map(e => e.seq), [2, 6])
