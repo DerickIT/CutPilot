@@ -1,5 +1,38 @@
 # Developer → QA 交接单（每个阶段填写一份）
 
+## 2026-12-19 · I3 指导式制作与 Windows 桌面（Developer 自测，非独立验收）
+
+- 分支 `feat/guided-media-pipeline`，代码 `d6144dd1ab1f13661ac622b1a4c7edad4f5b686f`，Build ID `I3-win-amd64-d6144dd`。开发机 `evidence/environment.json`；下列日志与产物相对 `evidence/dev/i3/`，不入 Git。`d6144dd/CutPilot.exe` 25,471,488 字节，SHA-256 `e69020e34db78f9a2d1209aba0949586bb37942b28c37aac6c9c2fd4e977bc3b`。Go 内嵌 revision 已核对，`vcs.modified=true`：工作树保留未提交的 `docs/10-TWO-DAY-PLAN.md` 删除，两个 library 文件状态标记无内容差异。不是干净检出构建。**无安装包，A02 BLOCKED；独立 QA 未执行。**
+- `6e9af93`、`9f1016a`、`18ea56e`、`3b4431d`：Wails 绑定、DPAPI 与分用途 D02、SQLite 转写/候选/批准/事件/租约、Pi 五工具、真实帧及合成时间、批准后才渲染并登记导出。`27fa390` 统一模型诊断与分析的 POST 地址；旧基地址授权需重新确认。`d6144dd` 修复首页缺少 D01 实例绑定导致的点击无响应，修正首页引导和缺失组件信息。
+- `guided-offline-final.log`（基地址）、`endpoint-check.log`（完整地址含尾斜线）：内存模型诊断 4 次，ASR fixture 1 次；未授权拒绝、Start 幂等、旧版本拒绝、撤销模型授权后本地确认和重放；`awaiting_confirmation` seq 6 → `completed` seq 16。合成源、真实音频提取、SQLite、Node/Pi、Remotion、FFmpeg 与 ffprobe；临时成片 1920×1080、30 fps、30000 ms，两次 SHA-256 均为 `3501b891a9592509a2e188652e1c36d66b0605a0796509f416e3db13d3f48386`。成片由测试清理；独立横竖动效证据 `render-alpha.json`、`render-compose.log`。开发机使用 Edge 与本机字体。ASR 文本及模型 SSE 为离线样本，不证明转写精度或建议质量，不涉及付费请求或素材上传。
+- `desktop-d6144dd.log`、`d6144dd/{bare,developer}/`：隔离 APPDATA、LOCALAPPDATA、WebView2。真实 UI Automation 操作 P02 → P05 → P06 重新检查；裸 EXE 为 1/5（SQLite，禁用导入），显式开发 FFmpeg 目录后为 3/5，D01 打开和取消，均退出 0。已目视核对 D01 和组件状态。早期原生选片试验未能核对合成样本，出现非预期本地预览，已停止该路径并移除该截图；不得收集或分发旧试验目录。仅使用下列新脚本，脚本不选文件。A05 完整导入、实际播放/拖动与切换、125% 及桌面 D02/P04 完整流程仍待验证。
+- `connected-build.log` Worker 28/28 与 TypeScript；`picker-check.log` 前端 TypeScript、Svelte 144 文件 0 错误/警告、Vite 167 模块通过（随后旧选片驱动失败，不计 GUI 通过）。`go-d6144dd.log` 普通 Go 13 包、带标签 race 15 包、vet、模块校验通过。`connected-race.log` 旧命令漏传 SQL 路径导致 IndexError；`migrations-final.log` 更正后两套 SQLite 迁移、9 份 JSON 语法与样例、5 项审阅测试通过。
+
+### I3 复现（Git Bash；本机已具备锁定依赖及开发工具）
+
+```bash
+set -eo pipefail
+export GOPROXY=off GOWORK=off GOTOOLCHAIN=local
+(cd frontend && bun run typecheck && bun run check && bun run build)
+node frontend/node_modules/typescript/bin/tsc -p worker/tsconfig.json
+(cd worker && bun run build && bun run test)
+go test -mod=readonly ./...
+go test -mod=readonly -tags integration -count=1 -run 'TestLLMDiagnosticAndAnalysisShareEndpointNotConsent|^TestGuidedOfflinePipeline$' -v ./internal/app
+go test -mod=readonly -race -tags 'integration production' -count=1 -p 2 ./...
+go vet -mod=readonly -tags 'integration production' ./...
+go mod verify
+python -I scripts/test-migration.py internal/store/migrations/001_initial.sql
+python -I scripts/test-review-migration.py
+python -I scripts/validate-spec.py
+python -I scripts/test-plan-review.py
+out=$(mktemp -d evidence/dev/i3/repro-XXXXXXXX)
+go build -mod=readonly -tags production -ldflags '-H windowsgui' -o "$out/CutPilot.exe" ./cmd/cutpilot
+powershell.exe -NoProfile -File ./scripts/test-desktop-windows.ps1 -Executable "$out/CutPilot.exe" -ScreenshotDir "$out/bare"
+powershell.exe -NoProfile -File ./scripts/test-desktop-windows.ps1 -Executable "$out/CutPilot.exe" -RuntimeDir 'D:/SoftSetup/YoutubeDownloader' -ScreenshotDir "$out/developer"
+```
+
+开发目录参数须按本机可信 FFmpeg/ffprobe 位置调整。仅复核散装 EXE，不替代随包验证。P0 缺口：真实供应商 A04/A06/A07 未测，ASR 诊断未接；P04 当前轮询，工具/用量持久化与按 seq 补齐、取消、重启恢复、孤立导出恢复、FFmpeg 子树清理待完成；首启、结果预览、重定位、缓存清理与诊断未齐。尚缺 NSIS、随包运行时、字体/浏览器/FFmpeg/Remotion 许可、NOTICE/SBOM 和干净 Win11 安装。不得将局部测试当作 P0 签字。
+
 ## 2026-12-19 · I2 原片预览与授权转写（Developer 自测）
 
 - 本地 `main` 已快进至 `5ed2f1c`（包括独立 UI 探针及设计原包），`feat/guided-media-pipeline` 复验代码 `867ab905cc1d7a1021c5bcf371d8cbd50e005ff8`。环境 `evidence/environment.json`，阶段日志 `evidence/dev/i2/`，仅保存在开发机。没有正式桌面 Build ID、EXE 或安装包；A02 **BLOCKED**，独立 QA 未执行。
