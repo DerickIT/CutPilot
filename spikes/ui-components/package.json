@@ -1,0 +1,23 @@
+{
+  "name": "ui-components-spike",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@internationalized/date": "3.8.1",
+    "@lucide/svelte": "0.577.0",
+    "bits-ui": "2.24.2",
+    "svelte": "5.53.7"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.0.0",
+    "svelte-check": "4.8.1",
+    "typescript": "5.9.3",
+    "vite": "8.2.4"
+  }
+}
