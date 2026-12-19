@@ -1,5 +1,36 @@
 # Developer → QA 交接单（每个阶段填写一份）
 
+## 2026-12-19 · I1 正式工程与审批后纯字幕导出（Developer 自测）
+
+- 分支 `feat/alpha-implementation`，复验代码 `1475350a6ac9d46aef7256f253c83ae9b73c102b`。按产品负责人要求进入业务开发；此前的 S0 缺项未豁免。环境 `evidence/environment.json`，开发机版本同下方 I0。没有桌面 Build ID、EXE 或安装包。独立 P0、A01–A15、C01–C07 尚未签字，A02 **BLOCKED**，不能将以下局部测试当作验收通过。
+- `828f213`、`361488b`、`9725958`、`c1a1b93`：工程 ID、SQLite 初始迁移、ffprobe 与 D01 单次本机选择。路径、替换、过期、并发双击和失败清理有单测；Go 只用测试替身验证了成功调用边界，未成功写入真实 SQLite；磁盘测试仅限 Python 迁移。`33b2b88`、`1475350`：Svelte P02/P03/P06/D01 部分页面、固定服务名调用和生产资源嵌入。第一次打包缺生成事件注册表，当前仅方法调用，不加载 typed-events 插件；恢复事件插件要与实际 bindings 一起提交。尚未联调生产 Wails GUI、播放器、首启、AI 配置、P04、D02–D05 或截图/缩放。
+- `93d962f`、`4bea178`：Go 监督真实 Node 进程，hello、异常断开、pending、shutdown；空能力列表，拒绝业务调用。`88dd459`、`90e99ac`、`e104e4e`、`c7f8919`：只读导演知识、模板元数据、候选与证据验证、审批和序列化恢复。无真实 Pi Session、Remotion、持久化审阅事务、租约或事件补齐。`b9ff8e6` 仅解析离线 Groq 响应，未使用真实密钥、付费模型、上传媒体或验证 ASR 准确性。
+- `95f2692`、`6931225`、`4e47afa`、`53c521d`：ASS、横竖屏 30 秒真实 FFmpeg、进度、取消、原音、帧数与音画时长校验、独占发布。`evidence/dev/media/compose-recheck.log` 和 `media/verify.log`（后者相对 `evidence/dev/`）包含真实字幕像素、AAC 负载和时间数据。使用本机 FFmpeg、系统字体；只取消直接子进程；发布要求文件系统支持同卷硬链接。尚未实现崩溃后孤儿文件重新登记。
+
+### 复现（Git Bash，项目根目录）
+
+已使用官方模板先前安装的前端工具，锁文件指向 npm 官方源，版本和完整性摘要未变；没有验证干净安装。Worker 当前无第三方运行依赖，源码类型检查使用已有 TypeScript 5.9.3 与 Node 类型，见 `evidence/dev/worker/commands.log`。先生成两套资源，再运行集成标签。最终输出 `evidence/dev/i1-final.log`：常规 Go 9 包通过，带标签 race 10 包通过，vet 成功；Svelte 137 文件 0 错误 0 警告，Vite 构建通过，Worker 11/11，契约语法/样例 9 文档及 5 测试通过（非完整 Draft 2020-12 校验）。
+
+```bash
+export GOPROXY=off GOWORK=off GOTOOLCHAIN=local
+(cd frontend && bun run typecheck && bun run check && bun run build)
+(cd worker && bun run build && bun run test)
+go test -mod=readonly -count=1 ./...
+go vet -mod=readonly -tags 'integration production' ./...
+go test -mod=readonly -race -tags 'integration production' -timeout 120s -count=1 ./...
+python -I scripts/test-migration.py internal/store/migrations/001_initial.sql
+python -I scripts/validate-spec.py
+python -I scripts/test-plan-review.py
+out=$(mktemp -d evidence/dev/guided-XXXXXXXX)
+go test -mod=readonly -count=1 -tags integration -run 'Test(ApprovedCaptionExport|ExportRequires)' -v -artifacts -outputdir="$(cygpath -am "$out")" ./internal/workflow
+```
+
+### 真实产物与限制
+
+`evidence/dev/guided-yPPByMnm/`（本机忽略目录）：`test.log`、`ffprobe.json`、`frames.png`、`audio.log`，成片位于 `_artifacts/internal/workflow/TestApprovedCaptionExport/1025776851/prj_sample/exports/`。合成色底与正弦音，不是真人口播；离线响应与方案来自测试，确认命令由测试驱动。未批准无输出，撤选标题并确认 revision 2 后发布一次；重放无派发、重复发布被拒，不能将带动效方案静默降级。实际 H.264/AAC 1080×1920 30fps、900 帧、两轨各 30000ms，384284 字节。检查 0.5/3/6 秒抽帧：首句单行，转折句两行，末帧采样无字幕。成片 SHA256 `9c3f00774ccf31a08a856d363b6ae9c21419935bb3f506f23fcc4cd1e7b4e320`，源文件前后一致，输入输出 PCM SHA256 均为 `5e644a9691891bdaf3b02d5a63e6ddec63d2f0a1623257d027a6d1c1e59f454c`。
+
+**阻塞**：自动权限拒绝根 Go 依赖安装，未接通 Wails、Go SQLite、Windows Job Object 和完整 JSON Schema。单独的 FFmpeg 选项临时文件操作被拒后未重试，以上为正常业务测试。Pi/Remotion 安装、随包 Chromium、字体及 FFmpeg 分发许可、makensis、干净 Win11 和独立 QA 待落实。未推送远端。
+
 ## 2026-12-19 · I0 技术底座（Developer 自测，非产品验收）
 
 - 分支 `feat/foundation-verification`，复验代码 `70ef9609c6f2c4836cbcd2087356df732f614699`。未完成任何完整 P0；三个 S0 均未通过，暂不进入业务开发。无安装包，未在干净机运行，A02 **BLOCKED**；其他产品验收 **NOT RUN**。
