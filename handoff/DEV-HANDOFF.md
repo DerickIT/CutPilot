@@ -1,5 +1,34 @@
 # Developer → QA 交接单（每个阶段填写一份）
 
+## 2026-12-19 · I2 原片预览与授权转写（Developer 自测）
+
+- 本地 `main` 已快进至 `5ed2f1c`（包括独立 UI 探针及设计原包），`feat/guided-media-pipeline` 复验代码 `867ab905cc1d7a1021c5bcf371d8cbd50e005ff8`。环境 `evidence/environment.json`，阶段日志 `evidence/dev/i2/`，仅保存在开发机。没有正式桌面 Build ID、EXE 或安装包；A02 **BLOCKED**，独立 QA 未执行。
+- `b60480e`、`a9a214a`、`186c831`、`0847c8c`：`audio.log` 证明双轨素材选中第二条 AAC（880 Hz），输出 16 kHz 单声道 FLAC。`consent.log` 覆盖单次确认、变更范围、并发、落盘重开、撤销与代次；`pipeline.log` 使用合成 MP4、假密钥和内存 RoundTripper，未授权、换模型/源、撤销再同意的旧任务均零请求。有效任务仅一次 multipart，`audio.flac` 474567 字节，发送前删除临时音频；替换文件拒绝上传。250–1500 ms 是离线回复，不代表识别精度。未联网、读取真实密钥或发起计费请求。仅默认 Groq 预设，D02 界面、配置重载、密钥库、Run 调度、转写持久化/缓存和 A06 仍需联调。Gate 信任宿主私有配置目录；不要将 Gate、GroqJob 或文件路径绑定给 UI。
+- `3e07229`、`c6102a1`、`867ab90`：`workbench.log` 为 Go 切换/撤销、Svelte 构建和资产测试；`pipeline.log` 两次乱序 206 重组 770784 字节、30 秒 900 帧 MP4，SHA256 与源一致，FFmpeg 解码 H.264/AAC 成功。不是 WebView2 实播。宿主须为同一窗口注册 PreviewService 和 PreviewAssets，保留 `/media/` 前缀，关闭地址日志；验证键盘、拖动、音量、切换、缩放与撤销。A15 的成片预览和重定位尚未实现。
+- `2e15647`：`adapters.log` 和 `final.log` 中 Python SQLite 3.49.1 实测 v1→v2、失败回滚、不可变版本、两连接竞争确认、租约与跨序号缺口分页。Go 端仅验证 database/sql 调用边界及错误路径，尚无注册驱动和业务事务写入。写库前显式升级旧工程；读库不升级。不能从旧版本推断已确认。
+
+### I2 复现（Git Bash，项目根目录）
+
+`final.log` 含实际命令及输出，包括使用已有 TypeScript 5.9.3、Node 类型 26.6.3 的 Worker 严格检查命令。两套构建、Svelte 138 文件 0 错误 0 警告、Node 11/11、普通 Go 11 包、带标签 race 12 包、vet、两套迁移、9 份 JSON 语法与样例检查、5 项审阅契约及 diff 检查通过。未做干净依赖安装或完整 Draft 2020-12 校验。
+
+```bash
+set -eo pipefail
+export GOWORK=off GOPROXY=off GOTOOLCHAIN=local
+(cd frontend && bun run typecheck && bun run check && bun run build)
+(cd worker && bun run build && bun run test)
+python -I scripts/test-migration.py internal/store/migrations/001_initial.sql
+python -I scripts/test-review-migration.py
+python -I scripts/validate-spec.py
+python -I scripts/test-plan-review.py
+go test -mod=readonly -count=1 ./...
+go vet -mod=readonly -tags 'integration production' ./...
+go test -mod=readonly -race -tags 'integration production' -timeout 120s -count=1 ./...
+go test -mod=readonly -race -tags integration -count=1 -v -run 'Test(OfflineAudioPipeline|RejectReplacedFLAC|SeekRealMP4)$' ./internal/asr ./internal/preview
+git diff --check main..HEAD
+```
+
+I1 其余未完成门禁仍保留，包括正式 Wails 宿主、真实 Pi 建议与审阅、Remotion 透明动效、Windows 进程树、授权字体/运行时许可、NSIS 和干净机验收。未以本轮离线通过替代这些门禁。
+
 ## 2026-12-19 · I1 正式工程与审批后纯字幕导出（Developer 自测）
 
 - 分支 `feat/alpha-implementation`，复验代码 `1475350a6ac9d46aef7256f253c83ae9b73c102b`。按产品负责人要求进入业务开发；此前的 S0 缺项未豁免。环境 `evidence/environment.json`，开发机版本同下方 I0。没有桌面 Build ID、EXE 或安装包。独立 P0、A01–A15、C01–C07 尚未签字，A02 **BLOCKED**，不能将以下局部测试当作验收通过。
