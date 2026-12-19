@@ -20,8 +20,6 @@ import (
 //go:embed migrations/001_initial.sql
 var initialSchema string
 
-const schemaVersion = 1
-
 // Create exclusively reserves dbPath. The project service supplies a path
 // beneath its trusted projects directory, not a path supplied by a worker.
 func Create(ctx context.Context, dbPath string, p domain.Project) (err error) {
@@ -70,6 +68,9 @@ func Create(ctx context.Context, dbPath string, p domain.Project) (err error) {
 	if _, err := tx.ExecContext(ctx, initialSchema); err != nil {
 		return fmt.Errorf("initialize project schema: %w", err)
 	}
+	if err := migrateReview(ctx, tx); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO projects
 		(id, name, source_path, source_hash, duration_ms, width, height, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.Name, p.SourcePath, p.SourceHash,
@@ -109,8 +110,8 @@ func Load(ctx context.Context, dbPath string) (p domain.Project, err error) {
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return p, fmt.Errorf("read project schema version: %w", err)
 	}
-	if version != schemaVersion {
-		return p, fmt.Errorf("unsupported project schema version %d (expected %d)", version, schemaVersion)
+	if !readableProjectVersion(version) {
+		return p, fmt.Errorf("unsupported project schema version %d", version)
 	}
 	err = db.QueryRowContext(ctx, `SELECT id, name, source_path, source_hash,
 		duration_ms, width, height, created_at FROM projects`).Scan(&p.ID, &p.Name,
