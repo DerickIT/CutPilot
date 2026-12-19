@@ -90,7 +90,8 @@ func AnalysisView(ctx context.Context, dbPath, runID string) (projectID, status,
 }
 
 // SaveTranscript commits a bounded, inline artifact. No path or transcript text
-// is exposed in events. The next stage must explicitly acquire its own lease.
+// is exposed in events. Keep the run lease across input verification so a
+// crash before BeginPlanning can still be attributed to the exact host.
 func SaveTranscript(ctx context.Context, dbPath, runID, ownerID string, transcript domain.Transcript) error {
 	data, err := json.Marshal(transcript)
 	if err != nil || len(data) > maxTranscriptBytes || !validTranscriptMetadata(transcript) {
@@ -113,7 +114,8 @@ func SaveTranscript(ctx context.Context, dbPath, runID, ownerID string, transcri
 		if err := transcript.Validate(project); err != nil {
 			return err
 		}
-		if err := execOne(ctx, tx, `DELETE FROM execution_leases WHERE run_id=? AND owner_id=?`, runID, ownerID); err != nil {
+		if err := execOne(ctx, tx, `UPDATE runs SET status=?,updated_at=? WHERE id=? AND status='running'
+			AND EXISTS(SELECT 1 FROM execution_leases WHERE run_id=? AND owner_id=?)`, analysisReady, now, runID, runID, ownerID); err != nil {
 			return err
 		}
 		artifactID := "transcript:" + runID
@@ -123,9 +125,6 @@ func SaveTranscript(ctx context.Context, dbPath, runID, ownerID string, transcri
 		}
 		if err := execOne(ctx, tx, `UPDATE steps SET status='succeeded',artifact_id=?,updated_at=?
 			WHERE run_id=? AND step_key='transcribe' AND status='running'`, artifactID, now, runID); err != nil {
-			return err
-		}
-		if err := execOne(ctx, tx, `UPDATE runs SET status=?,updated_at=? WHERE id=? AND status='running'`, analysisReady, now, runID); err != nil {
 			return err
 		}
 		return productionEvent(ctx, tx, &workflow.ReviewState{RunID: runID, Status: analysisReady}, now, "transcribe", "stage.completed")
@@ -190,14 +189,12 @@ func BeginPlanning(ctx context.Context, dbPath, ownerID string, s *workflow.Revi
 	}
 	return writeReview(ctx, dbPath, func(tx *sql.Tx, now string) error {
 		if err := execOne(ctx, tx, `UPDATE runs SET status='running',updated_at=?
-			WHERE id=? AND project_id=? AND instruction=? AND status=? AND revision=0`,
-			now, s.RunID, s.ProjectID, s.Instruction, analysisReady); err != nil {
+			WHERE id=? AND project_id=? AND instruction=? AND status=? AND revision=0
+			AND EXISTS(SELECT 1 FROM execution_leases WHERE run_id=? AND owner_id=?)`,
+			now, s.RunID, s.ProjectID, s.Instruction, analysisReady, s.RunID, ownerID); err != nil {
 			return err
 		}
 		if _, err := readTranscript(ctx, tx, s.RunID); err != nil {
-			return err
-		}
-		if err := acquire(ctx, tx, s.RunID, ownerID, now); err != nil {
 			return err
 		}
 		if err := execOne(ctx, tx, `INSERT INTO steps(run_id,step_key,status,input_hash,attempts,updated_at)
@@ -214,6 +211,10 @@ func BeginPlanning(ctx context.Context, dbPath, ownerID string, s *workflow.Revi
 // FailAnalysis cannot release a planning lease, even if both stages use the
 // same host ID. A verified transcript survives a subsequent setup failure.
 func FailAnalysis(ctx context.Context, dbPath, runID, ownerID string) error {
+	return stopAnalysis(ctx, dbPath, runID, ownerID, workflow.Failed)
+}
+
+func stopAnalysis(ctx context.Context, dbPath, runID, ownerID, target string) error {
 	if strings.TrimSpace(ownerID) == "" {
 		return workflow.ErrConflict
 	}
@@ -221,30 +222,31 @@ func FailAnalysis(ctx context.Context, dbPath, runID, ownerID string) error {
 		var status string
 		err := tx.QueryRowContext(ctx, `SELECT r.status FROM runs r JOIN steps t ON t.run_id=r.id AND t.step_key='transcribe'
 			WHERE r.id=? AND r.revision=0 AND NOT EXISTS(SELECT 1 FROM steps WHERE run_id=r.id AND step_key='plan')
-			AND ((r.status='running' AND t.status='running') OR (r.status=? AND t.status='succeeded'
-			AND NOT EXISTS(SELECT 1 FROM execution_leases WHERE run_id=r.id)))`, runID, analysisReady).Scan(&status)
+			AND ((r.status='running' AND t.status='running') OR (r.status=? AND t.status='succeeded'))`, runID, analysisReady).Scan(&status)
 		if errors.Is(err, sql.ErrNoRows) {
 			return workflow.ErrConflict
 		}
 		if err != nil {
 			return err
 		}
-		s := &workflow.ReviewState{RunID: runID, Status: workflow.Failed}
-		if status == workflow.Running {
-			if err := execOne(ctx, tx, `DELETE FROM execution_leases WHERE run_id=? AND owner_id=?`, runID, ownerID); err != nil {
-				return err
-			}
-			if err := execOne(ctx, tx, `UPDATE steps SET status='failed',updated_at=?
-				WHERE run_id=? AND step_key='transcribe' AND status='running'`, now, runID); err != nil {
-				return err
-			}
-			if err := productionEvent(ctx, tx, s, now, "transcribe", "stage.failed"); err != nil {
-				return err
-			}
-		}
-		if err := execOne(ctx, tx, `UPDATE runs SET status='failed',updated_at=? WHERE id=? AND status=?`, now, runID, status); err != nil {
+		if err := execOne(ctx, tx, `DELETE FROM execution_leases WHERE run_id=? AND owner_id=?`, runID, ownerID); err != nil {
 			return err
 		}
-		return appendEvents(ctx, tx, s, now, []string{"run.failed"})
+		s := &workflow.ReviewState{RunID: runID, Status: target}
+		if status == workflow.Running {
+			if err := execOne(ctx, tx, `UPDATE steps SET status=?,updated_at=?
+				WHERE run_id=? AND step_key='transcribe' AND status='running'`, target, now, runID); err != nil {
+				return err
+			}
+			if target == workflow.Failed {
+				if err := productionEvent(ctx, tx, s, now, "transcribe", "stage.failed"); err != nil {
+					return err
+				}
+			}
+		}
+		if err := execOne(ctx, tx, `UPDATE runs SET status=?,updated_at=? WHERE id=? AND status=?`, target, now, runID, status); err != nil {
+			return err
+		}
+		return appendEvents(ctx, tx, s, now, []string{"run." + target})
 	})
 }

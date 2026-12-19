@@ -57,11 +57,9 @@ func TestRunCancellationAcrossPlanningHandoff(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if stage != "analysis_ready" {
-				other := &RunService{library: lib, owner: "different", life: ctx}
-				if !errors.Is(other.Cancel(ctx, id), workflow.ErrConflict) {
-					t.Fatal("foreign lease cancelled")
-				}
+			other := &RunService{library: lib, owner: "different", life: ctx}
+			if !errors.Is(other.Cancel(ctx, id), workflow.ErrConflict) {
+				t.Fatal("foreign lease cancelled")
 			}
 			a := &execution{id: id, project: p.ID, db: db}
 			var stoppedAfterCommit bool

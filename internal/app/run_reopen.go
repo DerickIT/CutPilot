@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"cutpilot/internal/store"
@@ -15,9 +16,11 @@ func (s *RunService) reopenOrphan(ctx context.Context, db, id string) error {
 	if err != nil || owner == "" || owner == s.owner || !ownerExited(owner) {
 		return err
 	}
-	_, status, _, _, analysisErr := store.AnalysisView(ctx, db, id)
-	if analysisErr == nil && status == workflow.Running {
+	_, _, _, _, analysisErr := store.AnalysisView(ctx, db, id)
+	if analysisErr == nil {
 		err = store.InterruptAnalysis(ctx, db, id, owner)
+	} else if !errors.Is(analysisErr, sql.ErrNoRows) {
+		return analysisErr
 	} else {
 		var effects workflow.ReviewEffects
 		effects, err = store.UpdateReview(ctx, db, id, owner, func(state *workflow.ReviewState) (workflow.ReviewEffects, error) {

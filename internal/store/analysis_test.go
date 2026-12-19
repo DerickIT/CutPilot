@@ -60,7 +60,7 @@ func TestSQLiteAnalysisAndPlanningOneRun(t *testing.T) {
 	if err := SaveTranscript(ctx, f.path, id, testOwner, f.Transcript); err != nil {
 		t.Fatal(err)
 	}
-	f.owner(t, "")
+	f.owner(t, testOwner)
 	f.analysis(t, analysisReady)
 	if err := SaveTranscript(ctx, f.path, id, testOwner, f.Transcript); !errors.Is(err, workflow.ErrConflict) {
 		t.Fatalf("transcript replaced: %v", err)
@@ -74,6 +74,16 @@ func TestSQLiteAnalysisAndPlanningOneRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := BeginPlanning(ctx, f.path, "other", s); !errors.Is(err, workflow.ErrConflict) {
+		t.Fatalf("foreign planning dispatch: %v", err)
+	}
+	if err := FailAnalysis(ctx, f.path, id, "other"); !errors.Is(err, workflow.ErrConflict) {
+		t.Fatalf("foreign failure during handoff: %v", err)
+	}
+	if err := InterruptAnalysis(ctx, f.path, id, "other"); !errors.Is(err, workflow.ErrConflict) {
+		t.Fatalf("foreign interruption during handoff: %v", err)
+	}
+	f.owner(t, testOwner)
 	bad := *s
 	bad.Instruction = "not original"
 	if err := BeginPlanning(ctx, f.path, testOwner, &bad); !errors.Is(err, workflow.ErrConflict) {
@@ -242,10 +252,11 @@ func TestSQLiteTranscriptBoundHashAndRollback(t *testing.T) {
 	if err := BeginPlanning(ctx, f.path, testOwner, s); err == nil {
 		t.Fatal("corrupt transcript allowed planning")
 	}
-	f.owner(t, "")
+	f.owner(t, testOwner)
 	f.analysis(t, analysisReady)
 	if err := FailAnalysis(ctx, f.path, id, testOwner); err != nil {
 		t.Fatal(err)
 	}
+	f.owner(t, "")
 	f.analysis(t, workflow.Failed)
 }
