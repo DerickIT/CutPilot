@@ -129,6 +129,22 @@ func (l *Library) get(ctx context.Context, id string) (Summary, error) {
 	return Summary{Project: p, MissingSource: err != nil || !source.Mode().IsRegular()}, nil
 }
 
+// DatabasePath is a Go-only capability lookup, never a UI-supplied filename.
+// Validate the owned project record and canonical path before returning it.
+func (l *Library) DatabasePath(ctx context.Context, id string) (string, error) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if _, err := l.get(ctx, id); err != nil {
+		return "", err
+	}
+	path := filepath.Join(l.root, id, "project.db")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", ErrRecord
+	}
+	return path, nil
+}
+
 func (l *Library) List(ctx context.Context) ([]Summary, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()

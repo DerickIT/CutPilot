@@ -27,6 +27,9 @@ func TestLibraryBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{".", "../private", "prj_..", path, `prj_a\..\file`} {
+		if db, err := l.DatabasePath(ctx, id); err == nil || db != "" {
+			t.Fatal("untrusted database path", db)
+		}
 		if _, err := l.Get(ctx, id); err == nil {
 			t.Fatal(id)
 		}
