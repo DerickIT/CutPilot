@@ -41,6 +41,17 @@ CutPilot/
 ```
 软件需从 exe 安装目录读取只读运行时资源，从 `UserDataDir` 读取可写工程/缓存，不能在 Program Files 下写缓存。
 
+## I4 候选物料（2026-12-19）
+
+以下文件仅保存在 Git 忽略的 `bin/downloads/`，不代表已运行、已安装或已有分发许可。校验值为本地 SHA256，除特别标注外不是上游的签名或 SHA256 背书。
+
+| 文件与固定来源 | 本地 SHA256 | 校验及发行注意事项 |
+|---|---|---|
+| [NSIS 3.13](https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip) `nsis-3.13/nsis.zip` | `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8` | Scoop 清单 SHA1 `db14f8af2ea346b786c6ae19343f61aaf5e09b8e` 一致；仅构建机使用，核对 COPYING 和组件条款。 |
+| [FFmpeg 9.1 Essentials](https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip) `ffmpeg-9.1/ffmpeg.zip` | `b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd` | GitHub release 资产 SHA256 一致；含 ffprobe，GPLv3，发行前核对完整对应源码、构建选项及通知义务。 |
+| [Chrome for Testing Headless Shell 159.0.8154.112 win64](https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/win64/chrome-headless-shell-win64.zip) `shell-159/shell.zip` | `7ad3b156ffc0c19e6cb6ecb2767c00b4d97496425d1792688e1a98bed58e8ccd` | GCS 大小 130120919、MD5 `iQIJQWuoNW7D32W30FcyIA==` 一致；EXE 无 Authenticode 签名。ABOUT 列 Google Chrome 条款，不能仅凭 LICENSE.headless_shell 推断整包可再分发；需审计或替换。 |
+| [Noto Sans SC 可变字体](https://raw.githubusercontent.com/google/fonts/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf) `noto-sc/NotoSansSC-VF.ttf` | `a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da` | Git blob 与上游一致；随附同目录来源的 [OFL 1.1](https://raw.githubusercontent.com/google/fonts/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc/OFL.txt)，本地 `noto-license/OFL.txt`。与开发机测试字体不同，须重测排版。 |
+
 ## 包装验收步骤
 - 在开发机执行官方 Wails package 任务并确保 NSIS 已安装；记录安装包 SHA256 和体积。
 - 新建无 Node/Bun/FFmpeg、无 Go 的 Windows 11 x64 干净 VM；安装、第一次启动、打开设置、输入 API Key、导入真实 MP4、完整合成。
