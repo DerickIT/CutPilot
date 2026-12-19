@@ -2,6 +2,12 @@
   import { onMount } from 'svelte'
   import { getPublicAIConfig, saveLLMProfile, saveASRProfile, setAISecret, deleteAISecret, type AIKind, type AIProfile, type PublicAIConfig } from '../aiBridge'
   import { errorMessage } from './format'
+  import { presentConsent, testLLM, type CloudNotice, type LLMTestResult } from '../aiBridge'
+  import ConsentDialog from './ConsentDialog.svelte'
+
+  let testNotice = $state<CloudNotice | null>(null)
+  let testResult = $state<LLMTestResult | null>(null)
+  let testing = $state(false)
 
   let config = $state<PublicAIConfig | null>(null)
   let llm = $state<AIProfile | null>(null)
@@ -28,6 +34,36 @@
     finally { loading = false }
   }
   onMount(() => { void load() })
+  let draftChanged = $derived(!!config && !!llm && JSON.stringify(profile(config.llm)) !== JSON.stringify(profile(llm)))
+  let verified = $derived(!testing && !draftChanged && config?.llm.test_status === 'pass')
+  async function requestTest() {
+    if (busy || testNotice || !config?.llm.key_configured || draftChanged) return
+    busy = true
+    error = message = ''
+    try { testNotice = await presentConsent('', 'llm', 'test') }
+    catch (reason) { error = `无法准备测试授权：${errorMessage(reason)}` }
+    finally { busy = false }
+  }
+  async function runTest() {
+    testNotice = null
+    if (busy) return
+    busy = testing = true
+    testResult = null
+    error = message = ''
+    try {
+      const result = await testLLM()
+      config = await getPublicAIConfig()
+      if (result.status !== 'pass' || !result.text || !result.tool_calling || !result.json_schema || config.llm.test_status !== 'pass') {
+        error = '模型未通过全部检查，请重新测试。'
+      } else {
+        testResult = result
+        message = '连接、工具调用往返和 JSON 结构验证均已通过。重启或更改配置、密钥后需重新测试。'
+      }
+    } catch (reason) {
+      error = `模型测试失败：${errorMessage(reason)}`
+      try { config = await getPublicAIConfig() } catch { config = null }
+    } finally { busy = testing = false }
+  }
   async function perform(operation: () => Promise<void>, success: string, secret = false) {
     if (busy) return
     busy = true
@@ -69,14 +105,20 @@
 {:else if config && llm}
   <div class="two-cols">
     <section class="card panel stack" id="ai-llm" tabindex="-1" aria-labelledby="llm-title">
-      <header class="section-head"><h2 id="llm-title">Agent 模型设置</h2><span class="chip warn">未验证 Tool Calling</span></header>
+      <header class="section-head"><h2 id="llm-title">Agent 模型设置</h2><span class="chip" class:good={verified} class:warn={!verified}>{verified ? 'Tool Calling 已验证' : testing ? '正在验证…' : config.llm.test_status === 'failed' ? '验证失败' : '未验证 Tool Calling'}</span></header>
       <label>服务商名称<input bind:value={llm.provider} maxlength="100" disabled={busy} /></label>
       <label>协议<input value={llm.protocol} readonly /></label>
       <label>Base URL<input type="url" bind:value={llm.base_url} maxlength="2048" placeholder="请填写 HTTPS 接口地址" disabled={busy} /></label>
       <label>Model ID<input bind:value={llm.model} maxlength="256" disabled={busy} /></label>
       {@render credential('llm', config.llm.key_configured)}
-      <div class="actions"><button class="button outline" disabled>测试模型连接</button></div>
-      <p>文本响应和工具调用往返测试尚未接入，不能据此启用云端规划。</p>
+      <div class="actions"><button class="button outline" disabled={busy || !!testNotice || !config.llm.key_configured || !config.llm.base_url || !config.llm.model || draftChanged} onclick={requestTest}>{testing ? '测试中…' : '测试模型连接'}</button></div>
+      {#if !config.llm.key_configured || !config.llm.base_url || !config.llm.model || draftChanged}
+        <p>请先保存模型配置和密钥，再独立授权连接测试。</p>
+      {:else if testing}<p role="status">正在验证文本响应、受控 echo 工具往返和 JSON 结构…</p>
+      {:else}<p>测试仅使用合成数据，最多发送 4 次请求，可能产生费用。重启或更改配置、密钥后需重测。</p>{/if}
+      {#if verified && testResult}
+        <p class="notice" role="status"><bdi>{testResult.provider} / {testResult.model}</bdi> · {testResult.latency_ms} ms<br />{testResult.usage_available ? `输入 ${testResult.input_tokens} / 输出 ${testResult.output_tokens} tokens` : '服务商未返回用量'}</p>
+      {/if}
     </section>
     <div class="stack">
       <section class="card panel stack" id="ai-asr" tabindex="-1" aria-labelledby="asr-title">
@@ -97,6 +139,10 @@
     </div>
   </div>
 {:else}<button class="button" onclick={load}>重新加载</button>{/if}
+
+{#if testNotice}
+  <ConsentDialog notice={testNotice} onapproved={runTest} onclose={() => testNotice = null} onsettings={() => testNotice = null} />
+{/if}
 
 {#snippet credential(kind: AIKind, configured: boolean)}
   <div class="credential">

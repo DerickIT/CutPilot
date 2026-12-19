@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -49,13 +50,19 @@ type aiPending struct{ projectID, kind, purpose, token string }
 
 // AIService is the only UI-facing configuration/consent surface. Never register its dependencies as Wails services.
 type AIService struct {
-	mu         sync.Mutex
-	root       *os.Root
-	config     aiConfig
-	vault      *credentials.Store
-	gate       *consent.Gate
-	sourceHash func(context.Context, string) (string, error)
-	pending    aiPending
+	mu                  sync.Mutex
+	root                *os.Root
+	config              aiConfig
+	vault               *credentials.Store
+	gate                *consent.Gate
+	sourceHash          func(context.Context, string) (string, error)
+	pending             aiPending
+	llmRevision         uint64
+	llmTesting          bool
+	llmApproved         *consent.Permit
+	llmApprovedRevision uint64
+	llmTest             llmVerification
+	testTransport       http.RoundTripper // injected only by package tests; nil uses direct HTTPS
 }
 
 // NewAIService uses an existing private local config directory; it performs no network calls.
@@ -130,9 +137,12 @@ func (s *AIService) GetPublicConfig() (AIPublicConfig, error) {
 		if s.vault == nil {
 			return out, nil
 		}
-		_, err := s.vault.Get(kind)
+		key, err := s.vault.Get(kind)
 		if err == nil {
 			out.KeyConfigured = true
+			if kind == "llm" {
+				out.TestStatus = s.llmStatusLocked(key)
+			}
 		} else if !errors.Is(err, credentials.ErrMissing) {
 			return out, err
 		}
@@ -182,21 +192,43 @@ func (s *AIService) save(kind string, p AIProfile) error {
 		return errAIStorage
 	}
 	s.config = next
+	if kind == "llm" {
+		s.llmRevision++
+		s.llmTest = llmVerification{}
+	}
 	return nil
 }
 func (s *AIService) SaveLLMProfile(p AIProfile) error { return s.save("llm", p) }
 func (s *AIService) SaveASRProfile(p AIProfile) error { return s.save("asr", p) }
 func (s *AIService) SetSecret(kind, secret string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.vault == nil {
 		return errAIUnavailable
 	}
-	return s.vault.Set(kind, secret)
+	if err := s.vault.Set(kind, secret); err != nil {
+		return err
+	}
+	if kind == "llm" {
+		s.llmRevision++
+		s.llmTest = llmVerification{}
+	}
+	return nil
 }
 func (s *AIService) DeleteSecret(kind string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.vault == nil {
 		return errAIUnavailable
 	}
-	return s.vault.Delete(kind)
+	if err := s.vault.Delete(kind); err != nil {
+		return err
+	}
+	if kind == "llm" {
+		s.llmRevision++
+		s.llmTest = llmVerification{}
+	}
+	return nil
 }
 func (s *AIService) scope(ctx context.Context, projectID, kind, purpose string) (consent.Scope, error) {
 	p := s.config.LLM
@@ -216,6 +248,9 @@ func (s *AIService) scope(ctx context.Context, projectID, kind, purpose string) 
 			return consent.Scope{}, consent.ErrDenied
 		}
 		data = consent.Sample
+		if kind == "llm" {
+			p.BaseURL = llmTestEndpoint(p.BaseURL)
+		}
 	} else if purpose == "analysis" {
 		if s.sourceHash == nil || projectID == "" {
 			return consent.Scope{}, errAIUnavailable
@@ -259,7 +294,18 @@ func (s *AIService) AcceptConsent(ctx context.Context, token string) error {
 		s.gate.Dismiss(token)
 		return err
 	}
-	return s.gate.Accept(token, scope)
+	if err := s.gate.Accept(token, scope); err != nil {
+		return err
+	}
+	if p.kind == "llm" && p.purpose == "test" {
+		permit, err := s.gate.Check(scope)
+		if err != nil {
+			return err
+		}
+		s.llmApproved = &permit
+		s.llmApprovedRevision = s.llmRevision
+	}
+	return nil
 }
 func (s *AIService) DismissConsent(token string) {
 	s.mu.Lock()

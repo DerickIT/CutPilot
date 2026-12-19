@@ -8,7 +8,13 @@ export type AIProfile = {
   model: string;
   language: string;
 };
-export type PublicAIProfile = AIProfile & { key_configured: boolean; test_status: 'unavailable' };
+export type PublicAIProfile = AIProfile & { key_configured: boolean; test_status: 'unavailable' | 'untested' | 'testing' | 'pass' | 'failed' };
+export type LLMTestResult = {
+  provider: string; model: string; status: 'pass' | 'failed';
+  text: boolean; tool_calling: boolean; json_schema: boolean;
+  latency_ms: number; input_tokens: number; output_tokens: number; usage_available: boolean;
+};
+export const testLLM = (): Promise<LLMTestResult> => Call.ByName('cutpilot/internal/app.AIService.TestLLM');
 export type PublicAIConfig = { llm: PublicAIProfile; asr: PublicAIProfile; cloud_policy: string };
 export type CloudNotice = {
   token: string;

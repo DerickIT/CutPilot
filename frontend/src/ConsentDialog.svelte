@@ -63,7 +63,7 @@
     <p id="consent-description">本次仅确认下列服务的数据授权，不会批准制作。云服务可能收费；不上传原视频、画面或本机路径。</p>
     <section class="notice">
       <h3>{notice.scope.purpose === 'test' ? '连接测试' : notice.scope.data === 'extracted-mono-flac' ? '语音识别服务' : '大语言模型服务'} · <bdi>{notice.scope.recipient}</bdi></h3>
-      {#if notice.scope.purpose === 'test'}<p>仅使用独立合成测试样本，不读取项目素材。</p>
+      {#if notice.scope.purpose === 'test'}<p>仅使用独立合成测试样本，不读取项目素材。确认后开始文本、受控 echo 工具往返与 JSON 结构验证，最多发送 4 次请求，可能产生费用。</p>
       {:else if notice.scope.data === 'extracted-mono-flac'}<p>仅发送从本项目视频抽取的单声道音频，用于识别语音和生成分段时间戳。</p>
       {:else}<p>仅发送用户要求、必要转写文本和最小工程及模板摘要，用于生成剪辑建议。</p>{/if}
       <p>模型：<bdi>{notice.scope.model}</bdi><br />端点：<bdi>{notice.scope.endpoint}</bdi></p>
