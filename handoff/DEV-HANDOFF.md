@@ -35,6 +35,12 @@ python -I spikes/media/verify.py
 - **BLOCKED（依赖安装未获准）**：Go SQLite 磁盘重开、Schema 和 Windows Job Object；Bits UI、Lucide 完整集成；Pi、Remotion 运行。单文件 Svelte 编译未解析导入（`ui/compile.log`）。先把组件探针与已测壳的 Svelte/Vite 版本对齐，再验证 Dialog 焦点、Esc 和 125% DPI。
 - **S0-1**：需固定 Chromium、compositor，实测 5 秒 150 帧 Remotion 透明标题和 FFmpeg 合成；**S0-2**：需验证隔离 Pi Session 恰好五个允许工具，另经授权实测模型提交计划；**S0-3**：缺 NSIS、可再分发的完整运行时和干净 Win11 VM，须验离线安装、卸载不删用户数据。当前 PATH 的 GPLv3+ FFmpeg 和系统字体不是发行授权凭据。不得为验证自动上传媒体或发起计费请求。
 
+## 2026-12-19 · 协作剪辑规格交接（无产品构建）
+
+- 分支 `feat/foundation-verification`；`87b9ea1` 为 UI 对齐基线，`1402514` 为 ADR-011、六项来源调研、审阅及确认契约、样例和验收。产品方向见 [18](../docs/18-GUIDED-EDITING.md)。本机 `ui-design/` 原始交付包未纳入这两个提交，异机对图前需另备相同设计包。无新生产依赖、安装包、媒体或云调用；I0 构建不含本次设计。
+- 从仓库根执行 `powershell.exe -NoProfile -File './scripts/inspect-windows.ps1' -OutputPath './evidence/environment.json'`（仍缺 makensis）、`python -I scripts/validate-spec.py`（9 份 JSON 语法与样例基本检查）、`python -I scripts/test-plan-review.py`（5 项离线样例约束检查）、`git diff --cached --check`（提交前通过）。日志 `evidence/foundation/plan-review-final.log`。
+- 未安装 Draft 2020-12 校验器；上述测试不替代完整 Schema 校验、Go 幂等/崩溃测试或真实界面。无新增完整 P0 通过；C01–C07 **NOT RUN**。独立 QA 需特别检查未批准零执行、跨版本和迟到回包、付费请求数、中文语义、画面安全区、进度真实性。Remotion 桌面分发许可、计量和联网行为仍需核定。
+
 ## 后续阶段模板
 
 - 交付日期：
