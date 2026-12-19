@@ -1,5 +1,62 @@
 # Developer → QA 交接单（每个阶段填写一份）
 
+## 2026-12-19 · I4 桌面制作、事件与恢复（Developer 自测，非独立验收）
+
+**未生成安装包，A02 BLOCKED；独立 QA 未执行。** 分支 `feat/i4-production-experience`，基线 `7baab23`。Build ID `I4-win-amd64-6147fcf`，生产代码与桌面测试 `6147fcfd018e183dfa7427d6ecccbbdf3d4bf50c`。环境 `evidence/environment.json`。下列路径相对 `evidence/dev/i4/`，日志、截图、媒体和二进制不入 Git。
+
+### 构建与桌面证据
+
+- `6147fcf/CutPilot.exe`：25,574,912 字节，SHA-256 `afd58b67d29926d150c53a688dc664ef3f974784551b3013196a240a94d46ee7`。`6147fcf/build.txt` 核对 Windows amd64、revision、`vcs.modified=true`（构建时有未提交文档等变更，非干净检出）。这是 production 标签 EXE，不是随包运行时验证。
+- `6147fcf/{bare,synthetic}.log` 及对应截图：裸 EXE 仅 SQLite 可用（1/5），禁用导入。显式指定已有开发机 FFmpeg/ffprobe 后 3/5，D01 打开和取消；从已生成的隔离工程打开原片和完成任务，两个播放器各自静音、跳至 2.5 秒、播放至 00:04、暂停，界面读到提交建议工具和用量。两次退出码均为 0。`6147fcf/synthetic/result.png` 是跳转时的标题与字幕，截图时仍有浏览器加载指示，随后的播放时钟见日志。未自动操作正式程序的系统选片器或 D02。
+- `0b06d52` 引入的独立测试宿主使用正式前端和 Wails 服务，仅允许选择本次合成视频，替换 ASR、模型诊断与模型 SSE。`flow-replay.log`（租约修复前，93.76 秒）及 `flow-replay/`：D01 新建工程、播放原片、两次 D02 主动勾选、发起分析、审阅、关闭字幕、未保存不可批准、保存并确认第 2 版、返回工作台再进最近任务，`composing.png` 显示真实 FFmpeg 00:04/00:30，回读事件并播放成片。5/5 仅代表此测试宿主使用开发机组件，非安装结果。
+
+- `d4a7dc3/flow.log`、`d4a7dc3/draft.log` 与 `d4a7dc3/stable.log` 出现字幕未切换；`d4a7dc3/focus.log` 的前台键盘焦点假设不成立，且 WebView2 退出写入与 Go 清理发生竞争。`draft-settled.log` 报 ElementNotEnabled，`draft-ready.log` 保留草稿但未保存到 v2。`6147fcf` 将本地草稿编辑与提交门禁分开，推迟焦点触发的重读，保留提交前版本校验；测试浏览器数据改到脚本的隔离目录。`refocus.log` 全流程 46.36 秒通过，`refocus/draft.png` 可见字幕已取消、草稿未保存、第 1 版确认禁用；手动刷新不丢草稿，手动保存后仅确认第 2 版。最终快照核对 1 个场景、字幕关闭、保留原声；ffprobe 核对 1080p30、30 秒，seq 27，SHA-256 `bb8ea554957c4db0b9422ee7eadceb79e589f2b34a5b09a67f2382c823807391`。`6147fcf/flow.log` 在该提交再次通过（49.45 秒，同 SHA-256、同 seq，合成 ASR 一次），`6147fcf/flow/composing.png` 可见重入后的 00:05/00:30，`6147fcf/flow/result.png` 有标题无字幕。合成视频在测试临时工程内，不是交付样片。
+
+### 恢复、编辑与测试证据
+
+- `handoff-before.log` 复现转写提交后、规划开始前宿主退出仍显示 running/transcribe。`d4a7dc3` 保留同一执行租约到规划，`handoff-after.log` 带 race 验证原宿主退出后中断一次、保留成功转写、拒绝异主规划/取消/失败和自动重试。死宿主由已退出的测试子进程标识模拟；不是强杀正式桌面。`cancel-stages.log` 与 `handoff-after.log` 覆盖转写、交接、规划、待确认和 render/compose/verify 的取消边界，后四项为 SQLite 状态回归，不等于实杀每个阶段的进程树。
+- `reopen-check.log` 曾复现 compose 恢复时又进入 render 导致失败。`6268a5b`、`a7cdc20` 后，`resume-rebuild.log` 验证缺缓存的中断检查点可重建；`resume-cache.log` 验证真实进入 compose 时停止服务，新实例复用已登记 MOV，不二次规划，等长改写被拒。两次恢复结束 seq 31；与 `6147fcf/synthetic.log` 中正常导出（seq 27）同为 1920×1080、30 fps、30 秒，SHA-256 均为 `c9e844ecdd2b8902f9008e5ac1faee8e2973dcc8c12feb121d6a8284e59beb87`。每次独立用例均只调用一次合成 ASR；SQLite 记录 4 对工具事件、2 条合成用量。撤销成片后 Range 206 → 404，原片仍为 206。未使用真实付费服务或上传用户素材。
+- `64786c9` 加强口播纠正、否定、百分比、标题节奏和证据约束，脚本化模型回归见 `client-final.log`。`5bd8bb1` 横竖屏排版、入场与退场见 `motion/commands.log`、`render-tests.log`、`alpha-checks.json`（后两者也在 `motion/`）。系统 Edge + 系统 Noto，横竖 ProRes 4444 各 150 帧；0/149 透明，18/75/137 稳定，另有深浅背景截图。
+- `lease-full.log`：普通 Go 13 个测试包、带 integration production 标签的 race 15 个测试包、含 desktopflow 的 vet、模块校验通过。`client-final.log`、`worker-check.log`：Worker TypeScript、构建和 36/36 测试通过。`event-contract.log`：前端 TypeScript、Svelte 146 文件 0 错误/警告、含契约样例的事件测试 4/4、10 份 JSON 及 5 项审阅用例通过。`spec-final.log`、`recovery-final.log`：两套迁移、回滚、并发确认和游标通过，最新版本另复测 store/app/preview 取消、重开、事件及双播放器隔离的 race 用例。全量 Go 检查在租约修复后、最后一次 UI 修改前；`6147fcf` 对应 `refocus-build.log`、`refocus-assets.log`：TypeScript、Svelte 146 文件无错误/警告、Vite 170 模块、嵌入资源与桌面包 race、全仓带标签 vet、4 项前端事件测试均通过。
+
+### I4 复现（仓库根目录 Git Bash，锁定依赖已就绪）
+
+以下为本机执行命令，路径按新证据目录参数化。需交互式 Windows 桌面、WebView2、已有 Edge 和系统 Noto，PATH 中有受信任的开发版 Node、FFmpeg、ffprobe。不要复用已有截图目录或把用户机器的素材、密钥带入这些测试。
+
+```bash
+set -eo pipefail
+export GOWORK=off GOPROXY=off GOTOOLCHAIN=local
+bun run --cwd frontend build
+node frontend/node_modules/typescript/bin/tsc -p worker/tsconfig.json
+bun run --cwd worker build
+bun run --cwd worker test
+node --test frontend/runEvents.test.ts
+bun run --cwd frontend typecheck
+bun run --cwd frontend check
+python -I scripts/test-migration.py internal/store/migrations/001_initial.sql
+python -I scripts/test-review-migration.py
+python -I scripts/validate-spec.py
+python -I scripts/test-plan-review.py
+go test -mod=readonly -count=1 ./...
+go vet -mod=readonly -tags 'integration production desktopflow' ./...
+go mod verify
+go test -mod=readonly -race -tags 'integration production' -count=1 -p 2 ./...
+out=evidence/dev/i4/repro-$(git rev-parse --short HEAD)
+mkdir "$out"
+go build -mod=readonly -tags production -ldflags '-H windowsgui' -o "$out/CutPilot.exe" ./cmd/cutpilot
+go version -m "$out/CutPilot.exe" > "$out/build.txt"
+sha256sum "$out/CutPilot.exe" | tee "$out/sha256.txt"
+powershell.exe -NoProfile -File ./scripts/test-desktop-windows.ps1 -Executable "$out/CutPilot.exe" -ScreenshotDir "$out/bare" 2>&1 | tee "$out/bare.log"
+powershell.exe -NoProfile -File ./scripts/test-desktop-windows.ps1 -Executable "$out/CutPilot.exe" -RuntimeDir 'D:/SoftSetup/YoutubeDownloader' -ScreenshotDir "$out/synthetic" -SyntheticProject 2>&1 | tee "$out/synthetic.log"
+powershell.exe -NoProfile -File ./scripts/test-desktop-windows.ps1 -OfflineFlow -ScreenshotDir "$out/flow" 2>&1 | tee "$out/flow.log"
+```
+
+### I4 仍需验证或处理
+
+- A02：`bin/downloads/` 仅有候选物料，自动权限阻止运行新下载的 NSIS 3.13、FFmpeg/ffprobe 9.1 与 Chrome Headless Shell 159。未使用这些二进制做测试，未完成可分发浏览器选择、FFmpeg 对应源码/NOTICE、字体与 Remotion 等许可核查、完整安装树、安装卸载或干净 Win11 x64 验收。来源与摘要见 `docs/08-WINDOWS-PACKAGING.md`。
+- 未测真实 Groq/LLM、真实计费与代表性口播质量；系统文件选择器、连续换片、125% 缩放和完整 UI 门禁仍待人工/独立 QA。合成用量不能当账单。不要外发含本机路径的证据。
+- 补验强杀宿主/Worker/FFmpeg、PID 复用与权限不足、旧版无租约交接、跨机状态、密集丢广播及长分页。文件发布与数据库登记间崩溃可能遗留未登记成片，失效动效文件也可能残留。打开输出目录、安全缓存清理、Relink、TestASR 未接入。
+
 ## 2026-12-19 · I3 指导式制作与 Windows 桌面（Developer 自测，非独立验收）
 
 - 分支 `feat/guided-media-pipeline`，代码 `d6144dd1ab1f13661ac622b1a4c7edad4f5b686f`，Build ID `I3-win-amd64-d6144dd`。开发机 `evidence/environment.json`；下列日志与产物相对 `evidence/dev/i3/`，不入 Git。`d6144dd/CutPilot.exe` 25,471,488 字节，SHA-256 `e69020e34db78f9a2d1209aba0949586bb37942b28c37aac6c9c2fd4e977bc3b`。Go 内嵌 revision 已核对，`vcs.modified=true`：工作树保留未提交的 `docs/10-TWO-DAY-PLAN.md` 删除，两个 library 文件状态标记无内容差异。不是干净检出构建。**无安装包，A02 BLOCKED；独立 QA 未执行。**

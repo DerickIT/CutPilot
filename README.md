@@ -8,18 +8,18 @@ The editing flow is designed to keep the creator in control. CutPilot probes the
 
 The repository contains a working Windows Wails host, project import and preview services, AI configuration and consent services, a SQLite-backed run and review workflow, a Pi Worker, a built-in chapter title renderer, and FFmpeg composition and verification code. These components are connected by a Windows-only offline integration test that uses a synthetic video, synthetic ASR response, and an in-process model fixture. That test exercises SQLite, Pi, JSONL, review and approval, Remotion, FFmpeg, and output verification.
 
-The latest developer handoff records a locally built Windows executable and limited UI Automation checks. It does not record an installer or independent QA sign-off. Real Groq transcription and real LLM analysis have not been verified in the handoff. Treat the repository as an implementation in progress rather than a released or accepted Alpha.
+The latest developer handoff records playback in a Windows build and a separate offline Wails test host that exercises import, consent, review, confirmation, export and playback. That host substitutes the file picker and cloud responses, not the production renderer. It does not record an installer or independent QA sign-off. Real Groq transcription and real LLM analysis have not been verified in the handoff. Treat the repository as an implementation in progress rather than a released or accepted Alpha.
 
 | Area | Current implementation | Remaining validation or work |
 |---|---|---|
 | Projects and media | Local MP4 selection, ffprobe probing, source fingerprinting, SQLite project library, local range-based preview | Full import and playback verification with representative user media |
 | AI configuration | Windows DPAPI credentials, OpenAI-compatible LLM profile, fixed Groq ASR profile, explicit scoped cloud consent | Real provider checks and transcription quality have not been accepted |
-| Planning and review | Pi SDK Worker, five constrained tools, evidence-checked candidate plans, persisted selection and approval | Public event history and reconnect sequencing are incomplete |
-| Rendering and export | Built-in chapter-title@1 transparent overlay, caption generation, FFmpeg composition, output verification and registration | Broader visual QA and supported media coverage |
-| Run lifecycle | Durable analysis and production checkpoints, snapshots and event queries | UI cancellation and resume, crash recovery and isolated overlay reuse |
+| Planning and review | Pi SDK Worker, five constrained tools, evidence-linked proposals, persisted approval, public tool and usage history | Real-model decisions, provider metering and live reconnect QA |
+| Rendering and export | Orientation-aware chapter-title@1 overlays, captions, FFmpeg composition, verified export playback service | Broader visual QA, codecs and bundled-runtime tests |
+| Run lifecycle | Windows job containment, cancellation, dead-host checks, manual approved local resume, per-scene checkpoints, event replay by sequence | Hard-kill matrix, orphan cleanup and recovery of ambiguous paid work |
 | Windows delivery | Production-tagged Windows executable can be built | NSIS installer, complete bundled runtimes, license notices, clean-machine install and independent QA |
 
-The current UI disables or explains several unfinished actions. In particular, cancellation, resume, final-video playback and opening the export folder are not complete. Status in this table describes repository implementation and developer evidence. It does not mark the acceptance cases in [docs/09-ACCEPTANCE.md](docs/09-ACCEPTANCE.md) as passed.
+The UI can cancel a run, replay public events, request local recovery of an interrupted approved plan, and open a verified MP4 in the result view. It does not silently retry paid stages. Opening the export folder and cache cleanup remain disabled. Status in this table describes repository implementation and developer evidence. It does not mark the acceptance cases in [docs/09-ACCEPTANCE.md](docs/09-ACCEPTANCE.md) as passed.
 
 ## Product scope
 
@@ -45,13 +45,14 @@ The checked-in environment inspection script records tool and OS information in 
 .\scripts\inspect-windows.ps1 -OutputPath .\evidence\environment.json
 ```
 
-The repository targets Windows, Go 1.26 or newer, Wails 3, Node, Bun, and FFmpeg/ffprobe. Dependency versions are pinned in go.mod, go.sum, frontend/bun.lock, and worker/bun.lock. The inspected development machine currently lacks makensis, so installer creation is not available from that environment without adding the packaging toolchain. A tool being present on a developer machine does not prove it is bundled in a release.
+The repository targets Windows, Go 1.26 or newer, Wails 3, Node, Bun, and FFmpeg/ffprobe. Dependency versions are pinned in go.mod, go.sum, frontend/bun.lock, and worker/bun.lock. Portable NSIS and runtime candidates are documented in [Windows packaging](docs/08-WINDOWS-PACKAGING.md). They are not tracked, verified as a complete runtime, or approved for redistribution. A tool being present on a developer machine does not prove it is bundled in a release.
 
 Run the main checks from the repository root:
 
 ```powershell
 go test ./...
 go vet ./...
+node --test frontend/runEvents.test.ts
 
 Push-Location frontend
 npm run check
@@ -66,7 +67,9 @@ node --test $workerTests
 Pop-Location
 ```
 
-The end-to-end offline workflow test is Windows-only and opt-in with the integration build tag. It uses local development media tools, an installed browser and font, and a synthetic model response. It does not make real cloud requests or prove provider quality. See internal/app/runs_integration_windows_test.go for its setup and assumptions.
+After both asset builds, run `go test -mod=readonly -tags integration -count=1 -run '^TestGuidedOffline' -v ./internal/app` on Windows for normal production and both recovery cases. The fixtures use `node`, `ffmpeg` and `ffprobe` on PATH, Microsoft Edge under Program Files (x86), and `NotoSansSC-VF.ttf` in Windows Fonts. They do not make real cloud requests or prove provider quality. See `internal/app/runs_integration_windows_test.go` for setup details.
+
+Run the interactive offline flow on a Windows desktop with `powershell.exe -NoProfile -File ./scripts/test-desktop-windows.ps1 -OfflineFlow`. This builds a separate Go test executable with the `desktopflow` tag, creates synthetic media and uses in-memory provider responses. The script exercises the actual Svelte UI and Wails bindings without selecting a user file. Do not use this test executable as a release build.
 
 To build the production Windows executable after building frontend and Worker assets:
 
@@ -74,7 +77,9 @@ To build the production Windows executable after building frontend and Worker as
 go build -tags production -ldflags "-H windowsgui" -o .\evidence\dev\CutPilot.exe .\cmd\cutpilot
 ```
 
-This produces a development executable. It does not create the NSIS installer or validate a clean Windows installation. Packaging requirements are in [docs/08-WINDOWS-PACKAGING.md](docs/08-WINDOWS-PACKAGING.md).
+To check playback in that EXE, pass `-Executable .\evidence\dev\CutPilot.exe -RuntimeDir <developer-media-directory> -SyntheticProject` to the same PowerShell script. Use a trusted directory containing the developer FFmpeg and ffprobe. This mode opens an isolated, already-completed project; it never automates the Windows file picker or consent in the application. It cannot be combined with `-OfflineFlow`. Both modes accept `-ScreenshotDir` pointing to a new directory.
+
+The build produces a development executable. It does not create the NSIS installer or validate a clean Windows installation. Packaging requirements are in [docs/08-WINDOWS-PACKAGING.md](docs/08-WINDOWS-PACKAGING.md).
 
 ## Documentation
 
