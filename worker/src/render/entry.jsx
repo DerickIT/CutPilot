@@ -1,19 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Composition, registerRoot, staticFile, useCurrentFrame,
   useDelayRender, useVideoConfig } from 'remotion';
-import { chapterLayout, chapterMotion } from './chapter.mjs';
+import { chapterLayout, chapterMotion, chapterRuns } from './chapter.mjs';
 
 const family = 'CutPilotChapter';
-const weight = 750;
+const weight = 720;
+const accentWeight = 820;
 
 async function prepareLayout(title, width, height) {
   const face = new FontFace(family, `url("${staticFile('chapter.ttf')}")`, { weight: '100 900' });
   document.fonts.add(await face.load());
   const context = document.createElement('canvas').getContext('2d');
-  return chapterLayout(title, width, height, (row, size) => {
-    context.font = `${weight} ${size}px ${family}`;
-    return context.measureText(row).width;
-  });
+  return chapterLayout(title, width, height, (row, size) => chapterRuns(row).reduce((total, run) => {
+    context.font = `${run.accent ? accentWeight : weight} ${size}px ${family}`;
+    return total + context.measureText(run.value).width;
+  }, 0));
 }
 
 function ChapterTitle({ title }) {
@@ -34,19 +35,34 @@ function ChapterTitle({ title }) {
   const frame = useCurrentFrame();
   if (!layout) return null;
   const { opacity, offset, rule } = chapterMotion(frame, durationInFrames, fps);
+  const portrait = height > width;
+  const ruleWidth = Math.min(layout.size * 1.7, layout.width - 2 * layout.padding);
   return (
     <AbsoluteFill style={{ backgroundColor: 'transparent' }}>
       <div lang="zh-CN" style={{
         position: 'absolute', left: layout.left, top: layout.top, opacity,
         translate: `0px ${offset}px`, width: layout.width, height: layout.height,
-        padding: layout.padding, boxSizing: 'border-box', borderRadius: '0 18px 18px 18px',
-        backgroundColor: 'rgba(13, 23, 40, 0.88)', color: '#fbfcff',
+        padding: `${layout.insetY}px ${layout.padding}px`, boxSizing: 'border-box',
+        borderRadius: portrait ? 28 : '8px 26px 26px 8px',
+        background: 'linear-gradient(112deg, rgba(7, 34, 44, 0.94), rgba(12, 20, 39, 0.85))',
+        boxShadow: 'inset 0 0 0 2px rgba(206, 246, 243, 0.18)',
+        color: '#fafcff', textAlign: portrait ? 'center' : 'left',
         font: `${weight} ${layout.size}px/${layout.lineHeight}px ${family}`,
         whiteSpace: 'pre', fontSynthesis: 'none',
       }}>
-        <div style={{ position: 'absolute', top: 0, left: 0, height: 9,
-          width: Math.min(168, layout.width * 0.4) * rule, backgroundColor: '#65efd1' }} />
-        {layout.rows.map((line, i) => <div key={i}>{line}</div>)}
+        <div style={{ height: layout.header, display: 'flex', justifyContent: portrait ? 'center' : 'start' }}>
+          <div style={{ width: ruleWidth, height: 7, borderRadius: 4,
+            scale: `${rule} 1`, transformOrigin: portrait ? 'center' : 'left',
+            background: 'linear-gradient(90deg, #85f6d1, #52cedc)' }} />
+        </div>
+        {layout.rows.map((line, i) => {
+          const row = chapterMotion(frame, durationInFrames, fps, i);
+          return <div key={i} style={{ opacity: row.opacity, translate: `0px ${row.offset}px` }}>
+            {chapterRuns(line).map(({ value, accent }, j) => accent
+              ? <span key={j} style={{ color: '#83f6d5', fontWeight: accentWeight }}>{value}</span>
+              : value)}
+          </div>;
+        })}
       </div>
     </AbsoluteFill>
   );

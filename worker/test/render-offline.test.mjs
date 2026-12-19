@@ -45,7 +45,7 @@ if (browserExecutable || fontPath) {
       assert.equal(stream.r_frame_rate, '30/1');
       assert.equal(Number(stream.nb_frames), 150);
       assert.equal(Number(stream.duration), 5);
-      const frames = [0, 4, 75, 145, 149];
+      const frames = [0, 4, 18, 75, 137, 145, 149];
       const select = frames.map((frame) => `eq(n,${frame})`).join('+');
       const size = width * height;
       const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', output_path, '-vf',
@@ -57,7 +57,21 @@ if (browserExecutable || fontPath) {
         if (frame === 0 || frame === 149) assert.ok(alpha.every((a) => a === 0));
         else {
           assert.ok(alpha.some((a) => a > 0 && a < 255));
-          assert.equal(alpha.includes(255), frame === 75);
+          const holding = frame >= 18 && frame <= 137;
+          assert.equal(alpha.includes(255), holding);
+          if (holding) {
+            const middle = pixels.subarray(3 * size, 4 * size);
+            assert.ok(alpha.equals(middle), `unstable hold at frame ${frame}`);
+            // Fully opaque glyphs form one horizontal band per line, plus a
+            // much thinner accent rule. A missing row cannot pass as a plate.
+            const bands = [];
+            for (let y = 0; y < height; y++) {
+              if (!alpha.subarray(y * width, (y + 1) * width).includes(255)) continue;
+              if (!bands.length || y - bands.at(-1).end > 8) bands.push({ start: y });
+              bands.at(-1).end = y;
+            }
+            assert.equal(bands.filter(({ start, end }) => end - start > 30).length, width === 1920 ? 1 : 3);
+          }
           assert.ok(alpha.every((a, p) => !a || (p % width >= 80 && p % width < width - 80 &&
             p >= 100 * width && p < 0.7 * size)));
         }

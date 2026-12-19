@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chapterLayout, chapterMotion } from '../src/render/chapter.mjs';
+import { chapterLayout, chapterMotion, chapterRuns } from '../src/render/chapter.mjs';
 import { checkGlyphs } from '../src/render/font.mjs';
 import { renderSegment, segmentProgress, validateSegment } from '../src/render/index.mjs';
 
@@ -33,6 +33,48 @@ test('frame clock has transparent endpoints, a stable hold, and reversible seeki
     assert.ok(states.at(-2).opacity > 0 && states.at(-2).opacity < 1);
     assert.deepEqual(states[Math.floor(count / 2)], { opacity: 1, offset: 0, rule: 1 });
     for (let i = count - 1; i >= 0; i--) assert.deepEqual(chapterMotion(i, count, 30), states[i]);
+  }
+});
+
+test('staggered rows settle together and every frame stays within the reserved motion inset', () => {
+  for (const count of [9, 10, 28, 66, 150, 450]) {
+    for (let i = 0; i < count; i++) {
+      const plate = chapterMotion(i, count, 30);
+      const rows = [0, 1, 2].map((row) => chapterMotion(i, count, 30, row));
+      for (const row of rows) {
+        assert.ok(plate.offset + row.offset >= -18 && plate.offset + row.offset <= 32);
+        assert.ok(row.opacity >= 0 && row.opacity <= 1);
+        if (i === 0 || i === count - 1) assert.equal(row.opacity, 0);
+        if (i >= Math.floor(count / 3) && i < count - Math.floor(count / 3)) {
+          assert.deepEqual(row, { opacity: 1, offset: 0 });
+        }
+      }
+      if (i === 1) assert.ok(rows[0].opacity >= rows[2].opacity);
+      if (count >= 66 && i === 5) assert.ok(rows[0].opacity > rows[1].opacity && rows[1].opacity > rows[2].opacity);
+    }
+  }
+});
+
+test('numeric emphasis preserves the approved text, comparison and signs', () => {
+  const text = '从 −12.5% 到 +1,200.25％ ≠ 全部增长';
+  const runs = chapterRuns(text);
+  assert.equal(runs.map((r) => r.value).join(''), text);
+  assert.deepEqual(runs.filter((r) => r.accent).map((r) => r.value), ['−12.5%', '+1,200.25％', '≠']);
+  assert.deepEqual(chapterRuns('不要猜测重点'), [{ value: '不要猜测重点', accent: false }]);
+});
+
+test('clause-aware wrapping, compact near-fit titles and emergency grapheme breaks', () => {
+  const measure = (text, size) => [...text].length * size;
+  const compact = chapterLayout('章'.repeat(10), 1080, 1920, measure);
+  assert.equal(compact.rows.length, 1);
+  assert.equal(compact.size, 80);
+  assert.ok(Math.abs(compact.left * 2 + compact.width - 1080) <= 1);
+  const clause = chapterLayout('先提出一个问题，再试着让大家一起去思考', 1920, 1080, measure);
+  assert.equal(clause.rows[0], '先提出一个问题，');
+  for (const text of ['9'.repeat(40), '？'.repeat(40), '汉\u0301'.repeat(20)]) {
+    const rows = chapterLayout(text, 1080, 1920, measure).rows;
+    assert.equal(rows.join(''), text);
+    assert.ok(rows.every((row) => !/^\p{M}/u.test(row)));
   }
 });
 
