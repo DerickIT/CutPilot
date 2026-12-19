@@ -170,6 +170,9 @@
               <div>{frames.scene_id} · {frames.rendered_frames} / {frames.total_frames} 帧</div>
               <progress aria-label="当前动效成图进度" value={frames.rendered_frames} max={frames.total_frames}></progress>
               {#if frames.rendered_frames === frames.total_frames}<div>成图完成，仍需等待片段编码与验证。</div>{/if}
+            {:else if snapshot.stage === 'compose' && snapshot.composed_ms && snapshot.composed_ms > 0 && snapshot.composed_ms <= project.duration_ms}
+              <div>已合成 {duration(snapshot.composed_ms)} / {duration(project.duration_ms)}</div>
+              <progress aria-label="视频合成进度" value={snapshot.composed_ms} max={project.duration_ms}></progress>
             {:else}
               <div>{snapshot.status === 'created' ? '等待开始' : '正在处理，暂无可用的进度数值。'}</div>
             {/if}

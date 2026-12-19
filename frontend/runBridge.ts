@@ -1,5 +1,27 @@
 import { Call } from '@wailsio/runtime'
 
+export type Readiness = {
+  ready: boolean; reason: string; chapter_title: boolean; asr_consent: boolean; llm_consent: boolean
+}
+export async function runReadiness(projectID: string): Promise<Readiness> {
+  const state: Readiness = await Call.ByName('cutpilot/internal/app.RunService.Readiness', projectID)
+  if (typeof state.ready !== 'boolean' || typeof state.chapter_title !== 'boolean' ||
+      typeof state.asr_consent !== 'boolean' || typeof state.llm_consent !== 'boolean') throw new Error('invalid readiness')
+  return state
+}
+
+function validID(id: unknown): string {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('invalid run id')
+  return id
+}
+export async function latestRun(projectID: string): Promise<string> {
+  const id: string = await Call.ByName('cutpilot/internal/app.RunService.Latest', projectID)
+  return id === '' ? '' : validID(id)
+}
+export async function startRun(projectID: string, instruction: string, requestID: string): Promise<string> {
+  return validID(await Call.ByName('cutpilot/internal/app.RunService.Start', projectID, instruction, requestID))
+}
+
 export const stages = {
   probe: '视频分析', transcribe: '语音转写 · ASR', plan: '制作方案',
   render: 'Remotion 动效渲染', compose: 'FFmpeg 合成', verify: '验证与导出',
@@ -26,6 +48,7 @@ export type Review = {
 export type RunSnapshot = {
   project_id: string; run_id: string; status: keyof typeof statuses; stage: keyof typeof stages
   last_seq: number; review: Review | null; error_code?: string; output_path?: string
+  composed_ms?: number
   progress?: { scene_id: string; rendered_frames: number; total_frames: number }
 }
 export type ReviewAction =
