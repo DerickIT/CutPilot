@@ -4,15 +4,23 @@ function Get-CmdInfo([string]$name, [string[]]$argv) {
   $cmd = Get-Command $name -ErrorAction SilentlyContinue
   if (-not $cmd) { return @{ found = $false; path = $null; version_output = $null } }
   $out = $null
-  try { $out = (& $cmd.Source @argv 2>&1 | Select-Object -First 3 | Out-String).Trim() } catch { $out = "ERROR: $($_.Exception.Message)" }
+  # Windows PowerShell wraps native stderr (including wails3 version) in ErrorRecord.
+  try {
+    $lines = & $cmd.Source @argv 2>&1 | ForEach-Object { $_.ToString() }
+    $out = ($lines | Select-Object -First 3) -join "`n"
+  } catch { $out = "ERROR: $($_.Exception.Message)" }
   return @{ found = $true; path = $cmd.Source; version_output = $out }
 }
 $os = Get-CimInstance Win32_OperatingSystem
 $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object Name,DriverVersion
 $disk = Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free,Used
 $webview = $null
-foreach ($p in @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F1E7E12F-6EB4-4A46-B2A6-3DB33BA4DE7B}', 'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F1E7E12F-6EB4-4A46-B2A6-3DB33BA4DE7B}')) {
-  try { $x = Get-ItemProperty -Path $p -ErrorAction Stop; if ($x.pv) { $webview = $x.pv; break } } catch {}
+# Evergreen WebView2 Runtime: https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
+$client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+foreach ($base in @('HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE')) {
+  $pv = (Get-ItemProperty -LiteralPath "$base\$client" -Name pv -ErrorAction SilentlyContinue).pv
+  $version = $pv -as [version]
+  if ($version -and $version -gt [version]'0.0.0.0') { $webview = $pv; break }
 }
 $data = [ordered]@{
   collected_at = (Get-Date).ToString('o')
