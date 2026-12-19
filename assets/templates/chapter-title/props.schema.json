@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cutpilot.local/templates/chapter-title/props-v1.json",
+  "title": "chapter-title@1 local props",
+  "description": "Local parameter contract for a future implementation; this schema does not imply installation or render support.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title"],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Non-empty chapter title; EditPlan v1 applies the same 1–40 character bounds."
+    }
+  }
+}
