@@ -52,6 +52,7 @@ func configureDesktopServices(host *desktopHost) error {
 	host.cleanup = append(host.cleanup, func() { _ = app.CloseAIService(ai) })
 	host.app.RegisterService(application.NewService(ai))
 	runs := app.NewRunService(host.library, host.paths, ai, gate)
+	app.AttachRunNotifier(runs, func(id string) { host.app.Event.Emit("cutpilot:run-changed", map[string]string{"run_id": id}) })
 	host.cleanup = append(host.cleanup, func() { app.CloseRunService(runs) })
 	app.AttachRuntime(host.settings, runs)
 	host.app.RegisterService(application.NewService(runs))

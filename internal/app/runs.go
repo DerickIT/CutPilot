@@ -66,6 +66,8 @@ type execution struct {
 	settled                              chan bool
 	progress                             *FrameProgress
 	composed                             int64
+	cancel                               context.CancelFunc
+	done                                 chan struct{}
 }
 
 // commands serializes admission with shutdown, never held for a provider call.
@@ -89,11 +91,12 @@ type RunService struct {
 	transcribe            func(context.Context, domain.Project, consent.Permit) (domain.Transcript, error)
 	resources             func(AIProfile) (string, bool, error)
 	browserPath, fontPath string
+	notify                func(string)
 }
 
 func NewRunService(l *project.Library, paths NativePaths, ai *AIService, gate *consent.Gate) *RunService {
 	life, stop := context.WithCancel(context.Background())
-	s := &RunService{library: l, paths: paths, ai: ProviderAccess(ai), gate: gate, owner: rand.Text(), life: life, stop: stop, probe: media.Probe}
+	s := &RunService{library: l, paths: paths, ai: ProviderAccess(ai), gate: gate, owner: newRunOwner(), life: life, stop: stop, probe: media.Probe}
 	s.transcribe = s.groq
 	s.resources = s.resourceHash
 	return s
@@ -132,6 +135,9 @@ func (s *RunService) Latest(ctx context.Context, pid string) (string, error) {
 		if m := runPattern.FindStringSubmatch(id); m == nil || "prj_"+m[1] != pid {
 			return "", errRun
 		}
+		if err := s.reopenOrphan(ctx, db, id); err != nil {
+			return "", errRun
+		}
 	}
 	return id, nil
 }
@@ -140,6 +146,9 @@ func (s *RunService) GetSnapshot(ctx context.Context, id string) (RunSnapshot, e
 	pid, db, err := s.locate(ctx, id)
 	if err != nil {
 		return out, err
+	}
+	if err := s.reopenOrphan(ctx, db, id); err != nil {
+		return out, errRun
 	}
 	p, status, stage, seq, err := store.AnalysisView(ctx, db, id)
 	if err == nil && p == pid {
@@ -185,11 +194,20 @@ func (s *RunService) busy() bool {
 	return s.active != nil || s.life.Err() != nil
 }
 func (s *RunService) launch(a *execution, work func(context.Context)) {
+	ctx, cancel := context.WithCancel(s.life)
+	a.cancel = cancel
+	a.done = make(chan struct{})
 	s.mu.Lock()
 	s.active = a
 	s.mu.Unlock()
 	s.wg.Add(1)
-	go func() { defer s.wg.Done(); defer func() { s.mu.Lock(); s.active = nil; s.mu.Unlock() }(); work(s.life) }()
+	go func() {
+		defer s.wg.Done()
+		defer cancel()
+		defer close(a.done)
+		defer func() { s.mu.Lock(); s.active = nil; s.mu.Unlock(); s.notifyRun(a.id) }()
+		work(ctx)
+	}()
 }
 func (s *RunService) source(ctx context.Context, pid string) (domain.Project, error) {
 	p, err := s.library.Get(ctx, pid)
@@ -292,6 +310,7 @@ func (s *RunService) Start(ctx context.Context, pid, instruction, requestID stri
 	if created {
 		s.launch(a, func(ctx context.Context) { s.analyze(ctx, a, p, instruction, audio) })
 	}
+	s.notifyRun(id)
 	return id, nil
 }
 func (s *RunService) ReviewPlan(ctx context.Context, raw json.RawMessage) (workflow.ReviewReceipt, error) {
@@ -344,11 +363,12 @@ func (s *RunService) ReviewPlan(ctx context.Context, raw json.RawMessage) (workf
 	if err != nil {
 		return zero, workflow.ErrConflict
 	}
+	s.notifyRun(cmd.RunID)
 	switch effects.Dispatch {
 	case workflow.StartPlanning:
 		s.launch(a, func(ctx context.Context) { s.plan(ctx, a, *cmd.Instruction) })
 	case workflow.StartRender, workflow.StartCompose:
-		s.launch(a, func(ctx context.Context) { s.produce(ctx, a) })
+		s.launch(a, func(ctx context.Context) { s.produce(ctx, a, false) })
 	}
 	return receipt, nil
 }

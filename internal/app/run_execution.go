@@ -9,6 +9,7 @@ import (
 
 	"cutpilot/internal/consent"
 	"cutpilot/internal/domain"
+	"cutpilot/internal/media"
 	"cutpilot/internal/store"
 	"cutpilot/internal/worker"
 	"cutpilot/internal/workflow"
@@ -18,6 +19,9 @@ func (s *RunService) analyze(ctx context.Context, a *execution, p domain.Project
 	t, err := s.transcribe(ctx, p, permit)
 	if err == nil {
 		err = store.SaveTranscript(ctx, a.db, a.id, s.owner, t)
+		if err == nil {
+			s.notifyRun(a.id)
+		}
 	}
 	if err == nil {
 		var in workflow.ReviewContext
@@ -32,9 +36,12 @@ func (s *RunService) analyze(ctx context.Context, a *execution, p domain.Project
 		}
 	}
 	if err != nil {
-		_ = store.FailAnalysis(context.Background(), a.db, a.id, s.owner)
+		if store.FailAnalysis(context.Background(), a.db, a.id, s.owner) == nil {
+			s.notifyRun(a.id)
+		}
 		return
 	}
+	s.notifyRun(a.id)
 	s.plan(ctx, a, instruction)
 }
 func (s *RunService) sameGeneration(a *execution) bool {
@@ -57,9 +64,11 @@ func (s *RunService) authorized(ctx context.Context, a *execution) bool {
 func (s *RunService) settle(a *execution, success bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, _ = store.UpdateReview(ctx, a.db, a.id, s.owner, func(state *workflow.ReviewState) (workflow.ReviewEffects, error) {
+	if _, err := store.UpdateReview(ctx, a.db, a.id, s.owner, func(state *workflow.ReviewState) (workflow.ReviewEffects, error) {
 		return state.Settle(a.connection, a.id, a.attempt, success)
-	})
+	}); err == nil {
+		s.notifyRun(a.id)
+	}
 }
 func (s *RunService) plan(ctx context.Context, a *execution, instruction string) {
 	if !s.authorized(ctx, a) {
@@ -95,6 +104,7 @@ func (s *RunService) plan(ctx context.Context, a *execution, instruction string)
 	}
 }
 func (s *RunService) event(e worker.Event) {
+	s.recordAgentEvent(e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.active
@@ -119,7 +129,7 @@ func (s *RunService) event(e worker.Event) {
 		}
 	}
 }
-func (s *RunService) produce(ctx context.Context, a *execution) {
+func (s *RunService) produce(ctx context.Context, a *execution, renderStarted bool) {
 	live := func(ctx context.Context) (*workflow.ReviewState, workflow.ReviewContext, error) {
 		in, err := s.inputs(ctx, a)
 		if err != nil {
@@ -130,12 +140,39 @@ func (s *RunService) produce(ctx context.Context, a *execution) {
 	}
 	state, in, err := live(ctx)
 	if err != nil {
-		_ = store.AdvanceProduction(context.Background(), a.db, a.id, s.owner, workflow.Failed, nil)
+		s.productionStopped(a)
 		return
 	}
+	// ProductionExport pairs Render and Verified serially for each scene.
+	var restored bool
 	job := workflow.ProductionExport{FFmpeg: s.paths.FFmpeg, FFprobe: s.paths.FFprobe, ProjectDir: filepath.Dir(a.db), Live: live,
-		Stage: func(stage string) error { return store.AdvanceProduction(ctx, a.db, a.id, s.owner, stage, nil) },
+		Stage: func(stage string) error {
+			// Resume atomically reacquired the lease and entered render. Do not
+			// send a second render -> render transition to the strict store.
+			if renderStarted && stage == "render" {
+				renderStarted = false
+				return ctx.Err()
+			}
+			err := store.AdvanceProduction(ctx, a.db, a.id, s.owner, stage, nil)
+			if err == nil {
+				s.notifyRun(a.id)
+			}
+			return err
+		},
+		Verified: func(ctx context.Context, overlay media.Overlay) error {
+			if restored {
+				return nil
+			}
+			return s.checkpointOverlay(ctx, a.db, state, overlay)
+		},
 		Render: func(ctx context.Context, scene domain.Scene, p domain.Project, path string) (string, error) {
+			restored = s.restoreOverlay(ctx, a.db, state, scene, p, path)
+			if restored {
+				return path, nil
+			}
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			width, height := 1920, 1080
 			if p.Width < p.Height {
 				width, height = height, width
@@ -148,8 +185,30 @@ func (s *RunService) produce(ctx context.Context, a *execution) {
 	defer cancel()
 	if err == nil {
 		err = store.AdvanceProduction(final, a.db, a.id, s.owner, "completed", &artifact)
+		if err == nil {
+			s.notifyRun(a.id)
+		}
 	}
 	if err != nil {
-		_ = store.AdvanceProduction(final, a.db, a.id, s.owner, workflow.Failed, nil)
+		s.productionStopped(a)
+	}
+}
+
+func (s *RunService) productionStopped(a *execution) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Closing the host is not an explicit user cancellation. This execution
+	// has stopped; release only its own lease and retain the approval.
+	if s.life.Err() != nil {
+		effects, err := store.UpdateReview(ctx, a.db, a.id, s.owner, func(state *workflow.ReviewState) (workflow.ReviewEffects, error) {
+			return state.Reopen(), nil
+		})
+		if err == nil && len(effects.Events) != 0 {
+			s.notifyRun(a.id)
+		}
+		return
+	}
+	if store.AdvanceProduction(ctx, a.db, a.id, s.owner, workflow.Failed, nil) == nil {
+		s.notifyRun(a.id)
 	}
 }

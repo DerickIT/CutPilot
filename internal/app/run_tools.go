@@ -79,13 +79,16 @@ func (s *RunService) tool(ctx context.Context, method string, raw json.RawMessag
 			return nil, validation.ErrInvalid
 		}
 		var receipt workflow.ProposalReceipt
-		_, err := store.UpdateReview(ctx, a.db, a.id, s.owner, func(cur *workflow.ReviewState) (workflow.ReviewEffects, error) {
+		effects, err := store.UpdateReview(ctx, a.db, a.id, s.owner, func(cur *workflow.ReviewState) (workflow.ReviewEffects, error) {
 			r, e, err := cur.Submit(a.connection, p, in)
 			receipt = r
 			return e, err
 		})
 		if err != nil {
 			return nil, workflow.ErrConflict
+		}
+		if len(effects.Events) > 0 {
+			s.notifyRun(a.id)
 		}
 		return receipt, nil
 	default:
