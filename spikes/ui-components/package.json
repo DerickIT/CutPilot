@@ -12,7 +12,7 @@
     "@internationalized/date": "3.8.1",
     "@lucide/svelte": "0.577.0",
     "bits-ui": "2.24.2",
-    "svelte": "5.53.7"
+    "svelte": "5.55.7"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.0.0",
