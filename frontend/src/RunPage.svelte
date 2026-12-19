@@ -151,18 +151,29 @@
 
   onMount(() => {
     void refresh()
+    let focusTimer: ReturnType<typeof setTimeout>
     const reconnect = () => {
+      clearTimeout(focusTimer)
       unsubscribe?.()
       unsubscribe = undefined
       void refresh()
     }
-    window.addEventListener('focus', reconnect)
+    // WebView2 can focus the window between pointer-down and click. Starting
+    // a read synchronously disables the very button the user just pressed.
+    // Keep the current subscription until refocus settles. Commands still
+    // require an exact revision and are checked again in Go.
+    const refocus = () => {
+      clearTimeout(focusTimer)
+      focusTimer = setTimeout(reconnect, 200)
+    }
+    window.addEventListener('focus', refocus)
     window.addEventListener('online', reconnect)
     return () => {
       disposed = true
       clearTimeout(timer)
+      clearTimeout(focusTimer)
       unsubscribe?.()
-      window.removeEventListener('focus', reconnect)
+      window.removeEventListener('focus', refocus)
       window.removeEventListener('online', reconnect)
     }
   })
@@ -257,7 +268,7 @@
       <div class="stack">
         {#if review}
           {#key `${review.revision}:${editable}`}
-            <RunReview {review} {editable} {previous} busy={saving || stale || loading || project.missing_source}
+            <RunReview {review} {editable} {previous} refreshing={loading} busy={saving || stale || project.missing_source}
               {submit} listen={project.missing_source ? undefined : listen} />
           {/key}
         {/if}

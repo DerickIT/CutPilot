@@ -3,10 +3,11 @@
   import type { Review, ReviewAction } from '../runBridge'
   import { duration } from './format'
 
-  let { review, editable, busy, submit, listen, previous }: {
+  let { review, editable, busy, refreshing, submit, listen, previous }: {
     review: Review
     editable: boolean
     busy: boolean
+    refreshing: boolean
     submit: (revision: number, action: ReviewAction) => void
     listen: ((ms: number) => Promise<boolean>) | undefined
     previous?: Review
@@ -25,9 +26,12 @@
   let dirty = $derived(captions !== review.captions_enabled ||
     orderedIDs.length !== review.scene_ids.length || orderedIDs.some((id, i) => id !== review.scene_ids[i]))
   let empty = $derived(!captions && !orderedIDs.length)
-  let blocked = $derived(!editable || busy)
+  // Refocusing the window refreshes the snapshot. Keep local draft inputs
+  // interactive during the read, but never submit until it completes.
+  let draftLocked = $derived(!editable || busy)
+  let blocked = $derived(draftLocked || refreshing)
   let canConfirm = $derived(!blocked && !dirty && !empty && !instruction.trim())
-  let selectionLocked = $derived(blocked || !!instruction.trim())
+  let selectionLocked = $derived(draftLocked || !!instruction.trim())
   let changes = $derived.by(() => {
     const before = dirty ? review : previous
     if (!before || before.proposal_id !== review.proposal_id) return []
@@ -124,7 +128,7 @@
     </button>
     <div class="new-request">
       <label for="new-intent">重新描述完整需求（选填）</label>
-      <textarea id="new-intent" rows="3" maxlength="2000" bind:value={instruction} disabled={blocked || dirty}
+      <textarea id="new-intent" rows="3" maxlength="2000" bind:value={instruction} disabled={draftLocked || dirty}
         aria-describedby="charge-note"></textarea>
       <p id="charge-note">{dirty ? '请先保存或放弃选择。' : '填写新需求后可重新获取建议。'}将替换当前方案并再次请求模型，可能再次计费。</p>
       <button class="button" disabled={blocked || dirty || !instruction.trim()}

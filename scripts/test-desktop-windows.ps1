@@ -167,10 +167,41 @@ function TestOfflineReview {
     $version = Label ' \u7248'
     [void](Element ($confirm+'1'+$version) 180 $true)
     Capture 'review'
-    Toggle (Label '\u6dfb\u52a0\u5168\u7247\u5b57\u5e55 \u00b7 basic-ass')
+    $captions = Label '\u6dfb\u52a0\u5168\u7247\u5b57\u5e55 \u00b7 basic-ass'
     $save = Label '\u4fdd\u5b58\u9009\u62e9\uff08\u4e0d\u8c03\u7528\u6a21\u578b\uff09'
+    $refresh = Label '\u5237\u65b0\u72b6\u6001'
+    # Exercise local draft input even when a focus change refreshes the snapshot.
+    $checkbox = Element $captions 60 $true
+    $pattern = $checkbox.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if ($pattern.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) {throw 'Expected captions in v1'}
+    $pattern.Toggle()
+    for ($i=0; $i -lt 40; $i++) {
+        if ($pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::Off) {break}
+        Start-Sleep -Milliseconds 100
+    }
+    if ($i -eq 40) {Capture 'toggle-failed'; throw 'Captions never switched off'}
     [void](Element $save 40 $true)
     if ((Element ($confirm+'1'+$version)).Current.IsEnabled) {throw 'Dirty draft could be confirmed'}
+    # WebView2 can refocus the window during Toggle, starting an asynchronous
+    # snapshot read. Wait for both controls before and after explicit refresh.
+    function WaitDraft {
+        $ready = 0
+        for ($i=0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 100
+            if ((Element $refresh).Current.IsEnabled -and (Element $save).Current.IsEnabled) {
+                $ready++
+                if ($ready -ge 5) {return}
+            } else {$ready = 0}
+        }
+        Capture 'refresh-failed'
+        throw 'Review did not settle with an editable draft'
+    }
+    WaitDraft
+    InvokeControl $refresh
+    WaitDraft
+    Capture 'draft'
+    if ($pattern.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off -or (Element ($confirm+'1'+$version)).Current.IsEnabled) {throw 'Refresh lost the draft or unlocked confirmation'}
+    Write-Output 'PASS caption draft retained after refresh; v1 approval blocked'
     InvokeControl $save
     [void](Element ($confirm+'2'+$version) 80 $true)
     Capture 'v2'

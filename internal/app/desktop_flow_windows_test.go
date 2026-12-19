@@ -4,8 +4,10 @@ package app
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"cutpilot/frontend"
@@ -24,6 +26,13 @@ func TestOfflineDesktopFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CoUninitialize()
+	// The browser may finish flushing its profile after host.Run returns.
+	// Keep it under the script's isolated root, outside Go's project cleanup.
+	exe, err := os.Executable()
+	root := filepath.Dir(exe)
+	if err != nil || filepath.Dir(root) != filepath.Clean(os.TempDir()) || !strings.HasPrefix(filepath.Base(root), "cutpilot-ui-") {
+		t.Fatal("run with scripts/test-desktop-windows.ps1 -OfflineFlow")
+	}
 	ctx, dir := t.Context(), t.TempDir()
 	runs, source, calls := offlineDesktopServices(t, ctx, dir)
 	verifyOfflineModel(t, runs.ai.s)
@@ -41,7 +50,7 @@ func TestOfflineDesktopFlow(t *testing.T) {
 			application.NewService(projects), application.NewService(preview),
 			application.NewService(settings), application.NewService(runs.ai.s), application.NewService(runs),
 		},
-		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(dir, "webview2")},
+		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(root, "local", "CutPilot", "webview2")},
 		Assets: application.AssetOptions{Handler: application.BundledAssetFileServer(assets), DisableLogging: true,
 			Middleware: func(next http.Handler) http.Handler { return PreviewAssets(preview, next) }},
 	})
