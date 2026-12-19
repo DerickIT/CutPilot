@@ -1,11 +1,14 @@
 # Run against a local developer build with no bundled ffprobe next to the EXE.
 # The optional runtime directory must contain the trusted developer ffprobe.exe.
-# This test never opens a native picker, selects media or starts analysis.
+# OfflineFlow builds a separate test host with a synthetic-only picker and
+# in-memory providers. Never send selection/consent actions to the normal EXE.
+[CmdletBinding(DefaultParameterSetName='Smoke')]
 param(
-    [Parameter(Mandatory=$true)][string]$Executable,
-    [string]$RuntimeDir,
+    [Parameter(Mandatory=$true,ParameterSetName='Smoke')][string]$Executable,
+    [Parameter(ParameterSetName='Smoke')][string]$RuntimeDir,
     [string]$ScreenshotDir,
-    [switch]$SyntheticProject
+    [Parameter(ParameterSetName='Smoke')][switch]$SyntheticProject,
+    [Parameter(Mandatory=$true,ParameterSetName='Flow')][switch]$OfflineFlow
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -22,7 +25,7 @@ public class CutPilotWindow {
 '@
 [void][CutPilotWindow]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $info = [Diagnostics.ProcessStartInfo]::new()
-$info.FileName = (Resolve-Path -LiteralPath $Executable).Path
+if (!$OfflineFlow) {$info.FileName = (Resolve-Path -LiteralPath $Executable).Path}
 $info.UseShellExecute = $false
 $info.EnvironmentVariables.Remove('CUTPILOT_DEV_RUNTIME_DIR')
 $info.EnvironmentVariables.Remove('CUTPILOT_DEV_MODE')
@@ -56,21 +59,21 @@ function Capture($name) {
         $bitmap.Save((Join-Path $ScreenshotDir ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)
     } finally {$bitmap.Dispose()}
 }
-function Element($label) {
+function Element($label, $tries=40, $enabled=$false) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$label)
-    for ($i=0;$i -lt 40;$i++) {
+    for ($i=0;$i -lt $tries;$i++) {
         $el = $root.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
-        if ($null -ne $el) {return $el}
+        if ($null -ne $el -and (!$enabled -or $el.Current.IsEnabled)) {return $el}
         Start-Sleep -Milliseconds 200
     }
-    if ($SyntheticProject) {
+    if ($SyntheticProject -or $OfflineFlow) {
         Capture 'missing-control'
         Write-Host 'Captured isolated synthetic project window for diagnosis.'
     }
     throw ('Missing control: '+$label)
 }
 function InvokeControl($label) {
-    $item = Element $label
+    $item = Element $label 60 $true
     $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Write-Output ('Invoked '+$label)
 }
@@ -125,7 +128,67 @@ if ($SyntheticProject) {
         if ($LASTEXITCODE -ne 0) {throw 'Synthetic project generation failed'}
     } finally { $env:CUTPILOT_TEST_DESKTOP_SEED = $prior }
 }
+$title = 'CutPilot'
+if ($OfflineFlow) {
+    $title = 'CutPilot Offline Test'
+    $info.FileName = Join-Path $dir 'desktop-flow.test.exe'
+    go test -mod=readonly -tags 'integration production desktopflow' -c -o $info.FileName ./internal/app
+    if ($LASTEXITCODE -ne 0) {throw 'Offline test host build failed'}
+    $info.WorkingDirectory = (Resolve-Path './internal/app').Path
+    $info.Arguments = '-test.run=^TestOfflineDesktopFlow$ -test.v -test.timeout=4m'
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+}
+function Toggle($label) {
+    $item = Element $label 60 $true
+    $item.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
+function TestOfflineReview {
+    if (!$OfflineFlow -or $p.MainWindowTitle -ne 'CutPilot Offline Test' -or $p.MainWindowHandle -ne $hwnd -or $root.Current.ProcessId -ne $p.Id) {throw 'Expected isolated offline test host'}
+    InvokeControl $import
+    InvokeControl (Label '\u9009\u62e9\u89c6\u9891\u6587\u4ef6')
+    [void](Element (Label '\u79bb\u7ebf \u5408\u6210.mp4'))
+    Capture 'selection'
+    InvokeControl (Label '\u521b\u5efa\u9879\u76ee')
+    [void](Element (Label '\u65f6\u957f 00:30'))
+    TestPlayer (Label '\u539f\u7247\u9884\u89c8\u533a') 'original'
+    InvokeControl (Label '\u5206\u6790\u5e76\u83b7\u53d6\u5efa\u8bae')
+    foreach ($provider in @('whisper-large-v3-turbo','offline-model')) {
+        [void](Element $provider)
+        $accept = Label '\u786e\u8ba4\u6388\u6743'
+        if ((Element $accept).Current.IsEnabled) {throw 'Consent preselected'}
+        Capture $provider
+        Toggle (Label '\u6211\u5df2\u4e86\u89e3\u672c\u6b21\u4e91\u7aef\u5904\u7406\u65b9\u5f0f\uff0c\u5e76\u540c\u610f\u4e0a\u8ff0\u6570\u636e\u4f20\u8f93')
+        InvokeControl $accept
+    }
+    InvokeControl (Label '\u786e\u8ba4\u5206\u6790\uff08\u53ef\u80fd\u8ba1\u8d39\uff09')
+    $confirm = Label '\u786e\u8ba4\u5236\u4f5c \u00b7 \u7b2c '
+    $version = Label ' \u7248'
+    [void](Element ($confirm+'1'+$version) 180 $true)
+    Capture 'review'
+    Toggle (Label '\u6dfb\u52a0\u5168\u7247\u5b57\u5e55 \u00b7 basic-ass')
+    $save = Label '\u4fdd\u5b58\u9009\u62e9\uff08\u4e0d\u8c03\u7528\u6a21\u578b\uff09'
+    [void](Element $save 40 $true)
+    if ((Element ($confirm+'1'+$version)).Current.IsEnabled) {throw 'Dirty draft could be confirmed'}
+    InvokeControl $save
+    [void](Element ($confirm+'2'+$version) 80 $true)
+    Capture 'v2'
+    InvokeControl ($confirm+'2'+$version)
+    [void](Element (Label 'AI \u6b63\u5728\u5904\u7406\u4f60\u7684\u4f5c\u54c1') 100)
+    # Leave while production runs. Re-enter via the stored run ID rather
+    # than submitting a second command; the new page must replay from zero.
+    InvokeControl (Label '\u8fd4\u56de\u5de5\u4f5c\u53f0')
+    InvokeControl (Label '\u67e5\u770b\u6700\u8fd1\u4efb\u52a1')
+    [void](Element (Label '\u89c6\u9891\u5408\u6210\u8fdb\u5ea6') 450)
+    Capture 'composing'
+    [void](Element (Label '\u6210\u7247\u5bfc\u51fa\u8bb0\u5f55') 600)
+}
 $p = [Diagnostics.Process]::Start($info)
+if ($OfflineFlow) {
+    $flowOutput = $p.StandardOutput.ReadToEndAsync()
+    $flowErrors = $p.StandardError.ReadToEndAsync()
+}
 try {
     for ($i=0;$i -lt 80;$i++) {
         $p.Refresh()
@@ -134,13 +197,13 @@ try {
         Start-Sleep -Milliseconds 150
     }
     $hwnd = $p.MainWindowHandle
-    if ($p.MainWindowTitle -ne 'CutPilot') {throw 'Unexpected main window'}
+    if ($p.MainWindowTitle -ne $title) {throw 'Unexpected main window'}
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     if ($root.Current.ProcessId -ne $p.Id) {throw 'Window PID mismatch'}
     [void](Element $ai)
-    $count = if (!$RuntimeDir) {'1'} elseif (Test-Path -LiteralPath (Join-Path $RuntimeDir 'ffmpeg.exe')) {'3'} else {'2'}
+    $count = if ($OfflineFlow) {'5'} elseif (!$RuntimeDir) {'1'} elseif (Test-Path -LiteralPath (Join-Path $RuntimeDir 'ffmpeg.exe')) {'3'} else {'2'}
     [void](Element (Label ('\u672c\u673a\u7ec4\u4ef6 '+$count+' / 5 \u53ef\u7528')))
-    if ((Element $import).Current.IsEnabled -ne [bool]$RuntimeDir) {throw 'Incorrect import availability'}
+    if ((Element $import).Current.IsEnabled -ne ($OfflineFlow -or [bool]$RuntimeDir)) {throw 'Incorrect import availability'}
     Capture 'home'
     if ($RuntimeDir) {
         InvokeControl $import
@@ -154,6 +217,9 @@ try {
         [void](Element (Label '\u65f6\u957f 00:30'))
         TestPlayer (Label '\u539f\u7247\u9884\u89c8\u533a') 'original'
         InvokeControl (Label '\u67e5\u770b\u6700\u8fd1\u4efb\u52a1')
+    }
+    if ($OfflineFlow) {TestOfflineReview}
+    if ($SyntheticProject -or $OfflineFlow) {
         [void](Element (Label '\u53ef\u9760\u4e8b\u4ef6\u8bb0\u5f55'))
         $history = Element (Label '\u5df2\u6301\u4e45\u5316\u7684\u4efb\u52a1\u4e8b\u4ef6')
         $text = $history.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}
@@ -184,6 +250,10 @@ try {
         if (!$p.WaitForExit(5000)) {$p.Kill(); $p.WaitForExit()}
     }
     $code = $p.ExitCode
+    if ($OfflineFlow) {
+        Write-Output $flowOutput.Result
+        Write-Output $flowErrors.Result
+    }
     $p.Dispose()
     Write-Output ('Exit '+$code+'; isolated test data '+$dir)
 }
