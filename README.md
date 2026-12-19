@@ -1,49 +1,88 @@
-# CutPilot Alpha · 两天交付规格包
+# CutPilot
 
-**版本**：v0.4-implementation-spec · 2026-12-18 · Windows 11 x64 · 文档/契约包（非成品应用）
+CutPilot is a Windows desktop application for guided editing of short talking-head videos. It uses Go and Wails for project and workflow ownership, Svelte for the UI, a Node Worker for Pi SDK planning and Remotion title overlays, and FFmpeg for local video composition. The product has no timeline editor.
 
-## 定义
-Go + Wails 3 + Svelte 5 客户端，内置 Pi SDK Agent（Node Worker），通过 ASR 获取用户口播内容，由 Agent 规划少量 Remotion 动效，FFmpeg 本机合成视频。无时间线编辑器。用户可查看可公开的决策摘要、工具事件和合成进度，失败后按阶段恢复。交付可安装的 Windows NSIS 安装程序。
+The editing flow is designed to keep the creator in control. CutPilot probes the selected video locally, obtains explicit permission before sending extracted audio to ASR or transcript context to an LLM, proposes an evidence-linked edit plan, and waits for the user to select and confirm the current revision before rendering. Original media is preserved.
 
-## 三个已确定决策
-- [ADR-011](docs/adr/011-guided-editing.md)：自动分析并提出建议，由用户选择、补充并确认当前版本后自动执行。云数据授权与制作确认互不替代；Alpha 不支持破坏性剪切、覆盖或删除原素材。
-- Remotion 仅负责动效短片；Go 管理 FFmpeg 最终合成。
-- 两天内以离线运行依赖完备的 Windows 独立安装包为目标；云端 AI 请求仍需网络及用户 Key。
+## Project status
 
-## 先读顺序
-1. `docs/01-PRD.md`：产品范围和优先级
-2. `docs/02-UX-PAGES.md`：页面交互与状态
-3. `docs/03-ARCHITECTURE.md`：进程、权责、调用链
-4. `docs/04-CONTRACTS.md`：接口、事件和模型
-5. `docs/05-WORKFLOW-RECOVERY.md`：阶段恢复、幂等
-6. `docs/06-AI-AGENT.md`：Pi 配置、工具与权限
-7. `docs/07-MEDIA-PIPELINE.md`：ASR、Remotion、FFmpeg
-8. `docs/08-WINDOWS-PACKAGING.md`：环境与发行
-9. `docs/09-ACCEPTANCE.md`：验收标准、缺陷等级
-10. `docs/10-TWO-DAY-PLAN.md`：实施顺序和降级
-11. `docs/16-REPO-STRUCTURE.md`：推荐完整目录层级
-12. `AGENTS.md`、`CLAUDE.md`、`docs/11-DEV-REVIEW-PROTOCOL.md`
-13. [协作剪辑设计与六项调研](docs/18-GUIDED-EDITING.md)：剪辑知识、模板准入、用户审阅和质量策略；接口以 04、恢复以 05、验收以 09 为准。均为实现目标，不表示已完成业务开发。
+The repository contains a working Windows Wails host, project import and preview services, AI configuration and consent services, a SQLite-backed run and review workflow, a Pi Worker, a built-in chapter title renderer, and FFmpeg composition and verification code. These components are connected by a Windows-only offline integration test that uses a synthetic video, synthetic ASR response, and an in-process model fixture. That test exercises SQLite, Pi, JSONL, review and approval, Remotion, FFmpeg, and output verification.
 
-## UI 设计依据
+The latest developer handoff records a locally built Windows executable and limited UI Automation checks. It does not record an installer or independent QA sign-off. Real Groq transcription and real LLM analysis have not been verified in the handoff. Treat the repository as an implementation in progress rather than a released or accepted Alpha.
 
-设计与现有规格的差异、P01–P06 / D01–D05 的状态与绑定映射、实现前缺口见 [UI 设计对齐](docs/17-UI-DESIGN-ALIGNMENT.md)。UI 版本为 v0.5，不代表将产品冻结范围从 v0.4 扩大。
+| Area | Current implementation | Remaining validation or work |
+|---|---|---|
+| Projects and media | Local MP4 selection, ffprobe probing, source fingerprinting, SQLite project library, local range-based preview | Full import and playback verification with representative user media |
+| AI configuration | Windows DPAPI credentials, OpenAI-compatible LLM profile, fixed Groq ASR profile, explicit scoped cloud consent | Real provider checks and transcription quality have not been accepted |
+| Planning and review | Pi SDK Worker, five constrained tools, evidence-checked candidate plans, persisted selection and approval | Public event history and reconnect sequencing are incomplete |
+| Rendering and export | Built-in chapter-title@1 transparent overlay, caption generation, FFmpeg composition, output verification and registration | Broader visual QA and supported media coverage |
+| Run lifecycle | Durable analysis and production checkpoints, snapshots and event queries | UI cancellation and resume, crash recovery and isolated overlay reuse |
+| Windows delivery | Production-tagged Windows executable can be built | NSIS installer, complete bundled runtimes, license notices, clean-machine install and independent QA |
 
-`ui-design/` 是 UI v0.5 设计交付包，正式屏幕、设计系统和逐页交互已纳入 `docs/02-UX-PAGES.md`，验收要求见 `docs/09-ACCEPTANCE.md`。开始 UI 工作前，开发者必须阅读 `ui-design/README.md`、`DESIGN-SYSTEM.md`、`PAGE-INTERACTIONS.md` 和 `AGENT-IMPLEMENTATION.md`，逐一对照 `screens/01…11`。`reference/` 只作氛围参考，`prototype.html` 只作视觉/交互演示，任何示例状态、路径、模板、项目或数据都不可当成产品事实。页面行为最终服从 PRD、技术协议、安全边界及真实 Go 后端状态；实现开始前先列出页面组件、状态分支和绑定映射，不以静态 UI 代替真实功能。
+The current UI disables or explains several unfinished actions. In particular, cancellation, resume, final-video playback and opening the export folder are not complete. Status in this table describes repository implementation and developer evidence. It does not mark the acceptance cases in [docs/09-ACCEPTANCE.md](docs/09-ACCEPTANCE.md) as passed.
 
-## 使用方式
-- 开发 Agent：严格遵守 `AGENTS.md`、任务卡和契约，先开发一个真实端到端闭环。
-- 验收 Agent：独立阅读 `QA_AGENTS.md` 和验收规格，以实际运行和证据进行验收，不以开发报告替代测试。
-- **当前 ZIP 是全套规划、示例 Schema、Windows 检查脚本与提示词，不声称已实现 Wails 程序。**
+## Product scope
 
-## 最小闭环
-导入 30–60 秒中文 MP4 → ffprobe → 主动授权 → ASR → Pi 提交有依据的候选方案 → 用户选择并确认 → Remotion 生成 1 个 Alpha Overlay → FFmpeg 保留原音叠加 Overlay/基础字幕 → ffprobe 验证 → 保存 Run/Step/Artifact → 关闭重开可恢复。
+The Alpha target is a 30–60 second H.264/AAC MP4 workflow with local probing, Chinese speech recognition, evidence-linked chapter title suggestions, basic subtitles, optional title overlays, explicit user approval, and local MP4 export. ASR and LLM requests require network access and user credentials. ASR receives extracted audio. The LLM receives user instructions, required transcript segments, and minimal project and template context. Neither service receives the original video or local file path through the intended workflow.
 
-## 不做
-完整视频参考风格复刻、MotionGit 模板安装、任意模型生成执行 JS、TTS、生图、复杂口误剪辑、多轨时间线、云端渲染、用户账户、自动更新、跨平台正式发行。
+CutPilot does not provide destructive source editing, arbitrary model-generated code execution, third-party executable templates, a multi-track timeline, TTS, image generation, cloud rendering, accounts, or automatic updates. Product behavior and security rules are documented in the PRD, architecture, workflow, AI, media, and privacy documents under docs/.
 
-## Windows 本机依赖
-参见 `scripts/inspect-windows.ps1`：仅靠历史对话不能确认当前真实的 `go version`、Node、Bun、GPU、磁盘或 NSIS 状态，**必须先运行检查并让两名 Agent 读取输出**。Wails v3 官方页面当前要求 Go 1.26+，参见 `docs/12-SOURCES.md`。
+## Architecture
 
-## 必须产物
-`bin/CutPilot-<arch>-installer.exe`（名称以官方任务实际输出为准）、安装清单、哈希、环境快照、`QA-REPORT.md`、`evidence/` 目录（本规范包仅提供其模板）。
+- **Go** owns projects, SQLite, consent checks, workflow state, durable events, media jobs, and export verification.
+- **Wails** exposes narrow Go services and serves the bundled frontend.
+- **Svelte** presents project, settings, and review state from Go bindings. It does not call AI or ASR providers directly and does not persist credentials.
+- **Node Worker** runs the Pi SDK and Remotion through a versioned JSONL protocol. It cannot access the project database.
+- **FFmpeg and ffprobe** run as local subprocesses for probing, audio extraction, overlay composition, and validation.
+
+For the detailed process boundaries and protocol, see [docs/03-ARCHITECTURE.md](docs/03-ARCHITECTURE.md), [docs/04-CONTRACTS.md](docs/04-CONTRACTS.md), and [docs/13-DECISIONS.md](docs/13-DECISIONS.md).
+
+## Development
+
+The checked-in environment inspection script records tool and OS information in evidence/environment.json. Run it before local verification:
+
+```powershell
+.\scripts\inspect-windows.ps1 -OutputPath .\evidence\environment.json
+```
+
+The repository targets Windows, Go 1.26 or newer, Wails 3, Node, Bun, and FFmpeg/ffprobe. Dependency versions are pinned in go.mod, go.sum, frontend/bun.lock, and worker/bun.lock. The inspected development machine currently lacks makensis, so installer creation is not available from that environment without adding the packaging toolchain. A tool being present on a developer machine does not prove it is bundled in a release.
+
+Run the main checks from the repository root:
+
+```powershell
+go test ./...
+go vet ./...
+
+Push-Location frontend
+npm run check
+npm run typecheck
+npm run build
+Pop-Location
+
+Push-Location worker
+bun run build
+$workerTests = Get-ChildItem test -Filter '*.test.mjs' | ForEach-Object { $_.FullName }
+node --test $workerTests
+Pop-Location
+```
+
+The end-to-end offline workflow test is Windows-only and opt-in with the integration build tag. It uses local development media tools, an installed browser and font, and a synthetic model response. It does not make real cloud requests or prove provider quality. See internal/app/runs_integration_windows_test.go for its setup and assumptions.
+
+To build the production Windows executable after building frontend and Worker assets:
+
+```powershell
+go build -tags production -ldflags "-H windowsgui" -o .\evidence\dev\CutPilot.exe .\cmd\cutpilot
+```
+
+This produces a development executable. It does not create the NSIS installer or validate a clean Windows installation. Packaging requirements are in [docs/08-WINDOWS-PACKAGING.md](docs/08-WINDOWS-PACKAGING.md).
+
+## Documentation
+
+- [docs/01-PRD.md](docs/01-PRD.md) defines product scope and priorities.
+- [docs/02-UX-PAGES.md](docs/02-UX-PAGES.md) defines page behavior and states.
+- [docs/03-ARCHITECTURE.md](docs/03-ARCHITECTURE.md) and [docs/04-CONTRACTS.md](docs/04-CONTRACTS.md) define process boundaries and interfaces.
+- [docs/05-WORKFLOW-RECOVERY.md](docs/05-WORKFLOW-RECOVERY.md) defines durable workflow and recovery behavior. Some specified recovery actions remain unfinished in the application.
+- [docs/06-AI-AGENT.md](docs/06-AI-AGENT.md), [docs/07-MEDIA-PIPELINE.md](docs/07-MEDIA-PIPELINE.md), and [docs/15-SECURITY-PRIVACY.md](docs/15-SECURITY-PRIVACY.md) define AI, media, and privacy constraints.
+- [docs/08-WINDOWS-PACKAGING.md](docs/08-WINDOWS-PACKAGING.md) and [docs/09-ACCEPTANCE.md](docs/09-ACCEPTANCE.md) define release and QA gates.
+- [docs/17-UI-DESIGN-ALIGNMENT.md](docs/17-UI-DESIGN-ALIGNMENT.md) and [docs/18-GUIDED-EDITING.md](docs/18-GUIDED-EDITING.md) describe design alignment and guided editing decisions.
+- [handoff/DEV-HANDOFF.md](handoff/DEV-HANDOFF.md) records developer evidence and known limitations. Developer evidence is not independent QA acceptance.
