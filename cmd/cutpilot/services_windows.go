@@ -11,6 +11,7 @@ import (
 	"cutpilot/internal/app"
 	"cutpilot/internal/consent"
 	"cutpilot/internal/credentials"
+	"cutpilot/internal/media"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -39,14 +40,20 @@ func configureDesktopServices(host *desktopHost) error {
 		if p.MissingSource {
 			return "", errors.New("源视频不可访问，请重新定位素材")
 		}
-		return p.SourceHash, nil
+		info, err := media.Probe(ctx, host.paths.FFprobe, p.SourcePath)
+		if err != nil || info.SHA256 != p.SourceHash || info.DurationMS != p.DurationMS || info.Width != p.Width || info.Height != p.Height {
+			return "", errors.New("源视频已变化，请重新导入")
+		}
+		return info.SHA256, nil
 	})
 	if err != nil {
 		return err
 	}
 	host.cleanup = append(host.cleanup, func() { _ = app.CloseAIService(ai) })
 	host.app.RegisterService(application.NewService(ai))
-	// The coordinator will register NewRunService(host.library) once its
-	// real snapshot/review implementation lands; no workflow is faked here.
+	runs := app.NewRunService(host.library, host.paths, ai, gate)
+	host.cleanup = append(host.cleanup, func() { app.CloseRunService(runs) })
+	app.AttachRuntime(host.settings, runs)
+	host.app.RegisterService(application.NewService(runs))
 	return nil
 }

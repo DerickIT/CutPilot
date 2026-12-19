@@ -19,7 +19,7 @@
 1. 运行官方 `wails3 init`，选择 Svelte + TypeScript 模板（以当前 CLI 支持的模板选项为准）。
 2. 确保 Wails 生成绑定/Taskfile 由官方模板创建，不手写猜测 API。
 3. 前端改用 Bun install/build（若模板 task 指向 npm，按官方 Taskfile 更新）。
-4. Node Worker TS 用 bun build / tsup 等离线发布工具打包到 `dist/worker/main.mjs`，不直接运行 TS。
+4. Node Worker TS 用 bun build / tsup 等离线发布工具打包到 `dist/worker/dist/main.mjs`（保留相对 `../src` 动态导入），不直接运行 TS。
 5. 固定 npm 依赖锁与 Go 依赖版本；不要使用动态 latest 作为生产约束。
 
 ## 推荐逻辑发行树
@@ -29,10 +29,13 @@ CutPilot/
   runtime/node.exe
   runtime/ffmpeg.exe
   runtime/ffprobe.exe
-  runtime/chromium/<browser files>
-  worker/main.mjs
-  worker/assets/<bundled remotion composition files>
-  assets/fonts/<licensed fonts>
+  runtime/chromium/chrome-headless-shell.exe 与其完整运行目录
+  worker/dist/main.mjs
+  worker/src/agent/ 与 prompts/（仅审核过的内置资源）
+  worker/src/render/（包括 entry.jsx）
+  worker/node_modules/（锁定的生产依赖及本机 compositor）
+  worker/package.json、worker/bun.lock
+  assets/fonts/NotoSansSC-VF.ttf（发行前确认授权）
   assets/templates/<builtin manifests>
   LICENSES/NOTICES.txt
 ```

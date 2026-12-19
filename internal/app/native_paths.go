@@ -49,7 +49,7 @@ func ResolveNativePaths(executable, configRoot, localRoot string, getenv func(st
 	p.FFprobe = filepath.Join(p.Runtime, "ffprobe.exe")
 	p.Node = filepath.Join(p.Runtime, "node.exe")
 	p.Chromium = filepath.Join(p.Runtime, "chromium")
-	p.Worker = filepath.Join(p.Install, "worker", "main.mjs")
+	p.Worker = filepath.Join(p.Install, "worker", "dist", "main.mjs")
 	return p, nil
 }
 

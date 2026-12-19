@@ -18,7 +18,7 @@ func TestNativePathsProductionNeverUsesPATH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.FFprobe != filepath.Join(install, "runtime", "ffprobe.exe") || p.FFmpeg != filepath.Join(install, "runtime", "ffmpeg.exe") || p.Worker != filepath.Join(install, "worker", "main.mjs") {
+	if p.FFprobe != filepath.Join(install, "runtime", "ffprobe.exe") || p.FFmpeg != filepath.Join(install, "runtime", "ffmpeg.exe") || p.Worker != filepath.Join(install, "worker", "dist", "main.mjs") {
 		t.Fatalf("unexpected runtime paths: %+v", p)
 	}
 	if err := p.Prepare(); err != nil {
