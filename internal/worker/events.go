@@ -3,7 +3,71 @@ package worker
 import (
 	"encoding/json"
 	"math"
+	"unicode/utf8"
 )
+
+// PublicAgentPayload rebuilds a small allowlisted record for the event log.
+// The wire call_id can be arbitrary private data. Never copy the original
+// object, including on validation failure or when new RPC fields are added.
+func (e Event) PublicAgentPayload() (json.RawMessage, bool) {
+	if len(e.Payload) > MaxLineBytes || !utf8.Valid(e.Payload) {
+		return nil, false
+	}
+	fields, ok := object(e.Payload)
+	if !ok {
+		return nil, false
+	}
+	out, ok := publicAgentFields(e.Name, fields)
+	if !ok {
+		return nil, false
+	}
+	payload, err := json.Marshal(out)
+	return payload, err == nil
+}
+
+func publicAgentFields(name string, fields map[string]json.RawMessage) (map[string]any, bool) {
+	out := make(map[string]any, 4)
+	switch name {
+	case "agent.tool.started", "agent.tool.finished":
+		var tool, call string
+		if json.Unmarshal(fields["tool"], &tool) != nil || !allowedTools[tool] ||
+			json.Unmarshal(fields["call_id"], &call) != nil || !validID(call) {
+			return nil, false
+		}
+		out["tool"] = tool
+		if name == "agent.tool.finished" {
+			var ok *bool
+			if len(fields) != 3 || json.Unmarshal(fields["ok"], &ok) != nil || ok == nil {
+				return nil, false
+			}
+			out["ok"] = *ok
+		} else if len(fields) != 2 {
+			return nil, false
+		}
+	case "agent.usage":
+		if len(fields) != 3 && len(fields) != 4 {
+			return nil, false
+		}
+		for _, key := range []string{"input_tokens", "output_tokens", "total_tokens"} {
+			// Both Node and the UI use JavaScript numbers. Reject lossy counts.
+			var n *int64
+			if json.Unmarshal(fields[key], &n) != nil || n == nil || *n < 0 || *n > 1<<53-1 {
+				return nil, false
+			}
+			out[key] = *n
+		}
+		if len(fields) == 4 {
+			var cost *float64
+			if json.Unmarshal(fields["cost"], &cost) != nil || cost == nil || math.IsNaN(*cost) || math.IsInf(*cost, 0) || *cost < 0 {
+				return nil, false
+			}
+			out["cost"] = *cost
+		}
+	default:
+		return nil, false
+	}
+	return out, true
+}
 
 func (s *Supervisor) receiveEvent(f map[string]json.RawMessage) bool {
 	var run, name string
@@ -44,24 +108,9 @@ func (s *Supervisor) receiveEvent(f map[string]json.RawMessage) bool {
 			return false
 		}
 		terminal = valid
-	case "agent.tool.started", "agent.tool.finished":
-		var tool, call string
-		valid = job.kind == "planning" && json.Unmarshal(payload["tool"], &tool) == nil && allowedTools[tool] && json.Unmarshal(payload["call_id"], &call) == nil && validID(call)
-		if name == "agent.tool.finished" {
-			var success bool
-			valid = valid && len(payload) == 3 && json.Unmarshal(payload["ok"], &success) == nil
-		} else {
-			valid = valid && len(payload) == 2
-		}
-	case "agent.usage":
-		valid = job.kind == "planning" && (len(payload) == 3 || len(payload) == 4)
-		for _, key := range []string{"input_tokens", "output_tokens", "total_tokens"} {
-			var n int64
-			valid = valid && json.Unmarshal(payload[key], &n) == nil && n >= 0
-		}
-		if len(payload) == 4 {
-			var cost float64
-			valid = valid && json.Unmarshal(payload["cost"], &cost) == nil && !math.IsNaN(cost) && !math.IsInf(cost, 0) && cost >= 0
+	case "agent.tool.started", "agent.tool.finished", "agent.usage":
+		if job.kind == "planning" {
+			_, valid = publicAgentFields(name, payload)
 		}
 	case "render.progress":
 		var scene, stage string
@@ -80,7 +129,7 @@ func (s *Supervisor) receiveEvent(f map[string]json.RawMessage) bool {
 	if s.onEvent == nil {
 		return true
 	}
-	event := Event{RunID: run, Name: name, Payload: append(json.RawMessage(nil), f["payload"]...)}
+	event := Event{RunID: run, AttemptID: job.attempt, Name: name, Payload: append(json.RawMessage(nil), f["payload"]...)}
 	select {
 	case s.events <- event:
 		return true

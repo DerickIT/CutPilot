@@ -13,9 +13,10 @@ var ErrBusy = errors.New("E_CONFLICT: worker already has an active job")
 var ErrCapability = errors.New("worker capability unavailable")
 
 type Event struct {
-	RunID   string
-	Name    string
-	Payload json.RawMessage
+	RunID     string
+	Name      string
+	Payload   json.RawMessage
+	AttemptID string `json:"-"` // host identity captured before enqueue, never supplied by the model
 }
 type PlanningProfile struct {
 	ModelID         string `json:"model_id"`
