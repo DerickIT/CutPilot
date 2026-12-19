@@ -28,6 +28,9 @@ func serveFixture(path string) int {
 		return 10
 	}
 	mode := strings.TrimSuffix(filepath.Base(path), ".fixture")
+	if strings.HasPrefix(mode, "typed-") {
+		return typedFixture(mode)
+	}
 	fmt.Fprintln(os.Stderr, strings.Repeat("not JSONL", 1<<14))
 	in := bufio.NewScanner(os.Stdin)
 	out := json.NewEncoder(os.Stdout)
@@ -162,7 +165,13 @@ func checkPending(t *testing.T, s *Supervisor, want int) {
 
 func TestAbsolutePaths(t *testing.T) {
 	cfg := fixture(t, "ok")
-	for _, bad := range []Config{{"node", cfg.EntryPath, cfg.WorkDir}, {cfg.NodePath, "main.mjs", cfg.WorkDir}, {cfg.NodePath, cfg.EntryPath, "."}, {cfg.NodePath, cfg.WorkDir, cfg.WorkDir}, {cfg.NodePath, cfg.EntryPath, cfg.NodePath}} {
+	for _, bad := range []Config{
+		{NodePath: "node", EntryPath: cfg.EntryPath, WorkDir: cfg.WorkDir},
+		{NodePath: cfg.NodePath, EntryPath: "main.mjs", WorkDir: cfg.WorkDir},
+		{NodePath: cfg.NodePath, EntryPath: cfg.EntryPath, WorkDir: "."},
+		{NodePath: cfg.NodePath, EntryPath: cfg.WorkDir, WorkDir: cfg.WorkDir},
+		{NodePath: cfg.NodePath, EntryPath: cfg.EntryPath, WorkDir: cfg.NodePath},
+	} {
 		if s, err := Start(t.Context(), bad); err == nil {
 			_ = s.Close()
 			t.Fatal("accepted invalid paths")

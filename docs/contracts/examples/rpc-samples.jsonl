@@ -1,3 +1,6 @@
-{"v":1,"kind":"request","id":"go-1","method":"agent.start","params":{"run_id":"run_sample","project_id":"prj_sample","instruction":"添加章节标题","model_profile_id":"primary"}}
+{"v":1,"kind":"request","id":"go-1","method":"agent.start","params":{"run_id":"run_sample","project_id":"prj_sample","instruction":"添加章节标题","model_profile_id":"primary","profile":{"model_id":"offline-model","base_url":"https://offline.invalid/v1","apiKey":"synthetic-only","max_output_tokens":4096}}}
 {"v":1,"kind":"response","id":"go-1","ok":true,"result":{"accepted":true}}
-{"v":1,"kind":"event","event":"agent.tool.started","run_id":"run_sample","payload":{"tool":"templates.list"}}
+{"v":1,"kind":"request","id":"node-1","method":"workflow.status","params":{"run_id":"run_sample"}}
+{"v":1,"kind":"response","id":"node-1","ok":true,"result":{"stage":"plan","status":"running","cloud_authorized":true}}
+{"v":1,"kind":"event","event":"agent.tool.started","run_id":"run_sample","payload":{"tool":"templates.list","call_id":"call_1"}}
+{"v":1,"kind":"event","event":"render.progress","run_id":"run_sample","payload":{"scene_id":"scene_a","rendered_frames":30,"encoded_frames":18,"total_frames":30,"stitch_stage":"encoding"}}

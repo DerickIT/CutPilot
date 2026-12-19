@@ -56,7 +56,7 @@ func object(raw []byte) (map[string]json.RawMessage, bool) {
 	for dec.More() {
 		key, err := dec.Token()
 		name, ok := key.(string)
-		if err != nil || !ok || fields[name] != nil || len(fields) >= 5 {
+		if err != nil || !ok || fields[name] != nil || len(fields) >= 16 {
 			return nil, false
 		}
 		var value json.RawMessage
@@ -92,26 +92,16 @@ func decodeHello(raw []byte, h *HelloResult) bool {
 func (s *Supervisor) receive(line []byte) bool {
 	f, ok := object(line)
 	var id, kind string
-	if !ok || len(f) != 5 || string(f["v"]) != "1" || json.Unmarshal(f["kind"], &kind) != nil || json.Unmarshal(f["id"], &id) != nil || id == "" {
-		return false
-	}
+	if !ok || len(f) != 5 || string(f["v"]) != "1" || json.Unmarshal(f["kind"], &kind) != nil {return false}
+	if kind=="event" {return s.receiveEvent(f)}
+	if json.Unmarshal(f["id"],&id)!=nil || !validID(id) {return false}
 	switch kind {
 	case "request":
 		var method string
 		if json.Unmarshal(f["method"], &method) != nil || method == "" || len(f["params"]) == 0 || f["params"][0] != '{' {
 			return false
 		}
-		// Until a run-bound ACL exists, no reverse request can invoke Go.
-		denied, _ := json.Marshal(map[string]any{"v": 1, "kind": "response", "id": id, "ok": false, "error": map[string]any{"code": "E_AUTH", "message": "Worker tools unavailable", "retryable": false}})
-		if len(denied) > MaxLineBytes {
-			return false
-		}
-		select {
-		case s.outbound <- denied:
-			return true
-		default:
-			return false // peer not draining: do not deadlock the reader
-		}
+		return s.receiveTool(id,method,f["params"])
 	case "response":
 		r := reply{result: f["result"]}
 		switch string(f["ok"]) {
@@ -134,6 +124,13 @@ func (s *Supervisor) receive(line []byte) bool {
 		}
 		s.mu.Lock()
 		if ch := s.pending[id]; ch != nil {
+			// The next frame may already be a tool request, before the goroutine
+			// waiting for StartPlanning wakes. Apply the ACK on the reader.
+			if job := s.job; job != nil && job.kind == "planning" && id == job.attempt && r.err == nil {
+				ack, ok := object(r.result)
+				job.accepted = ok && len(ack) == 1 && string(ack["accepted"]) == "true"
+				if !job.accepted { r.err = ErrProtocol }
+			}
 			delete(s.pending, id)
 			ch <- r
 		}

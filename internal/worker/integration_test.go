@@ -5,6 +5,7 @@ package worker
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -23,7 +24,7 @@ func TestNodeHelloShutdown(t *testing.T) {
 	}
 	defer s.Close()
 	h := s.Hello()
-	if h.Version != 1 || h.Capabilities == nil || len(h.Capabilities) != 0 || h.RuntimePaths.Node != node {
+	if h.Version != 1 || !slices.Contains(h.Capabilities, "guided_review_v1") || !slices.Contains(h.Capabilities, "remotion_chapter_v1") || h.RuntimePaths.Node != node {
 		t.Fatalf("unexpected hello: %+v", h)
 	}
 	t.Logf("worker.hello: version=%d capabilities=%v node=%s", h.Version, h.Capabilities, h.RuntimePaths.Node)

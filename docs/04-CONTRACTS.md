@@ -5,7 +5,7 @@
 ## Go ↔ Node：JSONL v1
 Envelope：
 ```json
-{"v":1,"kind":"request","id":"go-0001","method":"agent.start","params":{"run_id":"run_01","project_id":"prj_01","instruction":"增加章节标题","model_profile_id":"primary"}}
+{"v":1,"kind":"request","id":"go-0001","method":"agent.start","params":{"run_id":"run_01","project_id":"prj_01","instruction":"增加章节标题","model_profile_id":"primary","profile":{"model_id":"offline-model","base_url":"https://offline.invalid/v1","apiKey":"synthetic-only","max_output_tokens":4096}}}
 ```
 Response：
 ```json
@@ -21,7 +21,7 @@ Event：
 | 方向 | 方法 | 参数/结果 |
 |---|---|---|
 | Go→Node | `worker.hello` | version、capabilities、runtime paths |
-| Go→Node | `agent.start` | run_id, project_id, instruction, model_profile_id → accepted |
+| Go→Node | `agent.start` | run_id, project_id, instruction, model_profile_id, profile → accepted；profile 仅可由宿主装配，不得记入日志或事件 |
 | Go→Node | `agent.abort` | run_id → acknowledged |
 | Go→Node | `render.segment` | scene id、template、props、帧数、输出路径（仅 Go 分配）→ artifact |
 | Go→Node | `worker.shutdown` | grace_ms → accepted |
@@ -29,7 +29,9 @@ Event：
 | Node→Go | `transcript.get` | run_id, from_ms?, to_ms? → chunks（限制体积） |
 | Node→Go | `templates.list` | run_id → 模板 Catalog |
 | Node→Go | `plan.submit` | run_id, attempt_id, proposal_id, base_revision, plan, summary, evidence → 持久化候选回执，绝非执行许可 |
-| Node→Go | `workflow.status` | run_id → stage、状态摘要 |
+| Node→Go | `workflow.status` | run_id → stage、status、cloud_authorized（仅桥接层使用，模型只读前两项） |
+
+I3：`transcript.get` 可传全局零基 `cursor`，返回 `segments[{index,start_ms,end_ms,text}]` 和可空 `next_cursor`，每页不超过 5000 字。`render.segment` 需 `remotion_chapter_v1`，传 `run_id,scene_id,template_id,props,width,height,fps,duration_frames,output_path,runtime`，runtime 含宿主固定的 `browserExecutable,fontPath,outputRoot`。`render.progress` 仅表示成图/编码进度；只有终态响应、Go 验证和完成事务才可显示成片。见 [合成示例](contracts/examples/rpc-samples.jsonl)。
 
 `agent.start` 的 request ack 只是接收成功；Agent 最终完成以 `agent.settled` 和已提交合法 Plan 为准。Pi 事件映射到 Go 持久化事件时不得把原始内部推理文本当契约。
 
@@ -69,7 +71,7 @@ JSONL 信封仍为 v1，`worker.hello` 双方须协商 `guided_review_v1` 能力
 Go 写完关键事件的 SQLite 事务后再向 Wails 广播；UI `ListEvents(after_seq)` 可补齐丢失事件。`render.progress` 为可节流日志，`stage.completed` 为不可丢事务事件。
 
 ## Wails 绑定约定
-`ProjectService`: `PickVideo`, `CreateFromVideo`, `List`, `Get`, `Relink`；`PreviewService`: `Open`, `Close`；`RunService`: `Start`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `RuntimeStatus`。
+`ProjectService`: `PickVideo`, `CreateFromVideo`, `List`, `Get`, `Relink`；`PreviewService`: `Open`, `Close`；`RunService`: `Start`, `Latest`, `Readiness`, `ReviewPlan`, `GetSnapshot`, `ListEvents`, `Cancel`, `Resume`；`SettingsService`: `RuntimeStatus`；`AIService`: `GetPublicConfig`, `SaveLLMProfile`, `SaveASRProfile`, `TestLLM`, `TestASR`, `SetSecret`, `DeleteSecret`, `PresentConsent`, `AcceptConsent`, `DismissConsent`, `RevokeConsent`。I3 未接入 `Relink/Cancel/Resume/TestASR`，不是已交付能力。`Latest(projectID)` 返回最近任务 ID 或空串；`Readiness(projectID)` 仅返回 `ready,reason,chapter_title,asr_consent,llm_consent`，ready 不代替同意。`Start` 成功返回 run ID。`TestLLM` 使用独立的一次合成测试授权，最多四次请求，结果仅在本进程且配置/密钥未变时有效。
 - 例如 `PreviewService.Open("prj_0123456789abcdef0123456789abcdef")` → `/media/<opaque>.mp4`。原片只在本机同源资产服务读取，支持 GET/HEAD 和 Range；切换时先撤销旧地址，失败不回退。离开时 `PreviewService.Close("/media/<opaque>.mp4")` 仅撤销匹配地址。不得将地址写入日志或传给 Worker。
 - `SetSecret` 写入 Key 安全存储，不允许 `GetSecret` 直接回明文。
 - 所有长操作立刻返回 run_id/job_id；`Wails Events` 发增量；禁止 UI 阻塞同步等待整个视频编码。

@@ -3,6 +3,11 @@
 ## 状态与门禁
 `PASS` 实际完成且有证据；`FAIL` 实际失败；`BLOCKED` 环境不足；`NOT RUN` 尚未执行。P0 任一 FAIL/BLOCKED/NOT RUN → **不得报告“全部交付完成”**。可报告局部 Alpha/部分完成。
 
+## I3 追加回归（不替代真实供应商与安装验收）
+
+- 使用独立合成样本验证模型；验证中撤销、切换端点或更换密钥应阻止下一次请求。项目分析不能借用测试授权，规划中撤销后再授权也不能恢复旧 attempt。检查日志和事件不含 profile、凭据、路径或原始模型回复。
+- 双击分析、同 ID 重试、跨版本批准、伪造 attempt 与读取其他 Run 均应验证。重开待确认不得重新转写。检查 `render.progress` 满帧时未提前显示成片，丢失或替换 exports 文件后不得返回可播放路径。
+
 ## UI 设计与行为验收（随 P0 页面验收）
 
 UI 实施必须对照 `ui-design/DESIGN-SYSTEM.md`、`PAGE-INTERACTIONS.md`、`AGENT-IMPLEMENTATION.md` 与 `screens/01…11`。概念参考图只供氛围参考；`prototype.html` 仅为交互示意，其示例值/示例数据不作为真实状态或验收证据。若视觉稿与 PRD、契约或安全要求冲突，以项目规范与后端契约为准。
