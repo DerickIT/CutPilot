@@ -4,7 +4,7 @@
   "version": 1,
   "composition_id": "ChapterTitle",
   "description": "章节标题透明动画",
-  "props_schema_ref": "../../edit-plan.schema.json",
+  "props_schema_ref": "../../../assets/templates/chapter-title/props.schema.json",
   "output": {
     "alpha": true,
     "audio": false

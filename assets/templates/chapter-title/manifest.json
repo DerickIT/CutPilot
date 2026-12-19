@@ -1,5 +1,4 @@
 {
-  "$schema": "../../../../docs/contracts/template-manifest.schema.json",
   "id": "chapter-title@1",
   "runtime": "remotion",
   "version": 1,

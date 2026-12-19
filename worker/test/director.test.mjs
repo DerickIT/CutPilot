@@ -21,7 +21,8 @@ function validateManifest(value) {
   const required = manifestContract.required;
   const allowed = Object.keys(manifestContract.properties);
   assert.ok(required.every((key) => Object.hasOwn(value, key)));
-  assert.ok(Object.keys(value).filter((key) => key !== '$schema').every((key) => allowed.includes(key)));
+  assert.ok(Object.keys(value).every((key) => allowed.includes(key)));
+  assert.equal(path.resolve(root, path.dirname(manifestPath), value.props_schema_ref), path.resolve(root, propsPath));
   assert.equal(value.id, 'chapter-title@1');
   assert.equal(value.runtime, 'remotion');
   assert.equal(Number.isInteger(value.version) && value.version >= 1, true);
@@ -40,8 +41,15 @@ function validateTitleProps(value) {
 
 test('manifest follows the repository template manifest contract', () => {
   validateManifest(manifest);
+  assert.throws(() => validateManifest({ ...manifest, $schema: 'unknown' }));
   assert.equal(manifestContract.properties.runtime.const, 'remotion');
   assert.equal(manifestContract.properties.version.minimum, 1);
+});
+
+test('the documented example resolves to the same local title schema', async () => {
+  const example = 'docs/contracts/examples/template-manifest.json';
+  const sample = await readJson(example);
+  assert.equal(path.resolve(root, path.dirname(example), sample.props_schema_ref), path.resolve(root, propsPath));
 });
 
 test('local props schema matches EditPlan title constraints and is closed', () => {
