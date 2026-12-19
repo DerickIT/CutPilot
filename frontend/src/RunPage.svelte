@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { Project } from '../bridge'
-  import { getSnapshot, reviewPlan, stages, statuses,
-    type Review, type ReviewAction, type ReviewCommand, type RunSnapshot } from '../runBridge'
+  import { getSnapshot, reviewPlan, stages, statuses, listRunEvents, onRunChanged, cancelRun, resumeRun,
+    type Review, type ReviewAction, type ReviewCommand, type RunSnapshot, type RunEvent } from '../runBridge'
+  import { describeEvent } from '../runEvents'
+  import OutputPreview from './OutputPreview.svelte'
   import { duration } from './format'
   import LocalPreview from './LocalPreview.svelte'
   import RunReview from './RunReview.svelte'
@@ -18,6 +20,13 @@
   let timer: ReturnType<typeof setTimeout>
   let disposed = false
   let pending: ReviewCommand | undefined
+  let events = $state.raw<RunEvent[]>([])
+  let eventError = $state(false)
+  let eventBusy = false
+  let eventCursor = 0
+  let refreshing = false
+  let refreshAgain = false
+  let unsubscribe: (() => void) | undefined
   let review = $derived(snapshot?.review)
   let editable = $derived(snapshot?.status === 'awaiting_confirmation')
   let working = $derived(snapshot?.status === 'running' || snapshot?.status === 'created')
@@ -33,8 +42,29 @@
     return p
   })
 
+  async function catchUp(target = 0) {
+    if (eventBusy || disposed) return
+    eventBusy = true
+    try {
+      // Sequences are project-global: gaps within one run are normal.
+      for (let pageNumber = 0; pageNumber < 32 && !disposed; pageNumber++) {
+        const page = await listRunEvents(runID, eventCursor)
+        if (disposed) return
+        if (page.length) {
+          eventCursor = page[page.length - 1].seq
+          events = [...events, ...page]
+        }
+        if (page.length < 256 && eventCursor >= target) { eventError = false; return }
+        if (!page.length) break
+      }
+      eventError = true
+    } catch { eventError = true }
+    finally { eventBusy = false }
+  }
   async function refresh() {
     if (disposed) return
+    if (refreshing) { refreshAgain = true; return }
+    refreshing = true
     clearTimeout(timer)
     loading = true
     try {
@@ -45,12 +75,37 @@
       snapshot = next
       stale = false
       if (!editable || pending?.revision !== next.review?.revision) pending = undefined
-      if (working) timer = setTimeout(refresh, 1000)
+      await catchUp(next.last_seq)
+      if (!unsubscribe && !disposed) {
+        // Subscribe, then read once more to cover the registration window.
+        unsubscribe = onRunChanged(runID, () => { void refresh() })
+        await catchUp(next.last_seq)
+      }
+      // A transition can commit after the snapshot but before either page read.
+      if (eventCursor > next.last_seq) refreshAgain = true
     } catch {
       stale = true
     } finally {
       loading = false
+      refreshing = false
+      if (!disposed) {
+        const again = refreshAgain
+        refreshAgain = false
+        // Polling is a fallback for missed notifications and real frame progress.
+        if (again || working || stale || eventError) timer = setTimeout(refresh, again ? 100 : 1500)
+      }
     }
+  }
+  async function control(action: 'cancel' | 'resume') {
+    if (disposed || saving || loading || stale) return
+    saving = true
+    message = ''
+    try {
+      if (action === 'cancel') await cancelRun(runID)
+      else await resumeRun(runID)
+    } catch {
+      message = action === 'cancel' ? '未能确认取消成功，请刷新状态。' : '无法继续此任务。仅可恢复已批准的本地制作，不会自动重新调用云服务。'
+    } finally { saving = false; await refresh() }
   }
 
   async function submit(revision: number, action: ReviewAction) {
@@ -96,7 +151,20 @@
 
   onMount(() => {
     void refresh()
-    return () => { disposed = true; clearTimeout(timer) }
+    const reconnect = () => {
+      unsubscribe?.()
+      unsubscribe = undefined
+      void refresh()
+    }
+    window.addEventListener('focus', reconnect)
+    window.addEventListener('online', reconnect)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      unsubscribe?.()
+      window.removeEventListener('focus', reconnect)
+      window.removeEventListener('online', reconnect)
+    }
   })
 </script>
 
@@ -114,7 +182,7 @@
     {/if}
     <a class="button" href={`#/project/${encodeURIComponent(project.id)}`}>返回工作台</a>
     <button class="button" disabled={loading || saving} onclick={() => { message = ''; void refresh() }}>刷新状态</button>
-    {#if working || editable}<button class="button" disabled aria-describedby="cancel-note">取消任务</button>{/if}
+    {#if working || editable}<button class="button" disabled={loading || saving || stale} aria-describedby="cancel-note" onclick={() => control('cancel')}>取消任务</button>{/if}
   </div>
 </div>
 
@@ -131,8 +199,13 @@
       <section class="notice error" role="alert">
         <h2>{snapshot.status === 'interrupted' ? '发现中断任务' : '任务失败'} · {stages[snapshot.stage]}</h2>
         {#if snapshot.error_code && /^E_[A-Z0-9_]+$/.test(snapshot.error_code)}<div>错误码：{snapshot.error_code}</div>{/if}
-        <div>当前版本尚未接入恢复和缓存检查。请先检查本地运行环境与 AI 配置，重新分析可能再次计费。</div>
-        <button class="button" disabled>从中断步骤继续</button>
+        {#if snapshot.status === 'interrupted' && !review?.approved_revision}
+          <div>分析没有完成，已发送的请求可能计费。不会自动重试。可放弃此次任务，返回工作台重新发起分析。</div>
+          <button class="button" disabled={loading || saving || stale} onclick={() => control('cancel')}>放弃此任务</button>
+        {:else}
+          <div>仅可手动继续已批准、已中断且无人执行的本地制作。不会重新调用语音识别或模型；校验失败的动效将重新渲染。</div>
+        {/if}
+        <button class="button" disabled={loading || saving || stale || snapshot.status !== 'interrupted' || !review?.approved_revision} onclick={() => control('resume')}>继续已批准的本地制作</button>
       </section>
     {:else if snapshot.status === 'cancelled'}
       <p class="notice">此任务已取消。未验证的中间文件不会作为成片展示。</p>
@@ -144,8 +217,8 @@
         {:else}
           <p class="notice warn">未取得已验证的成片位置，请刷新状态。</p>
         {/if}
-        <p>暂未接入成片预览和目录打开功能。下方播放器仅显示原片。</p>
-        <div class="actions"><button class="button" disabled>播放成片</button><button class="button" disabled>打开输出目录</button></div>
+        {#if exported && !stale}<OutputPreview projectID={project.id} {runID} />{/if}
+        <div class="actions"><button class="button" disabled title="目录打开尚未接入">打开输出目录</button></div>
       </section>
     {/if}
     <div class="two-cols execution">
@@ -178,7 +251,7 @@
             {/if}
           </div>
         {/if}
-        {#if working || editable}<p id="cancel-note">当前版本尚未接入取消功能。离开页面不会取消任务。</p>{/if}
+        {#if working || editable}<p id="cancel-note">取消将停止本地执行及新增请求；已发送的云请求仍可能计费。离开页面不会取消任务。</p>{/if}
         {#if editable}<p>等待你的确认，不会自动开始制作。</p>{/if}
       </section>
       <div class="stack">
@@ -202,7 +275,16 @@
           <h3>制作记录</h3>
           <p>{stages[snapshot.stage]} · {statuses[snapshot.status]}</p>
           {#if review?.approved_revision}<p>已采用第 {review.approved_revision} 版方案</p>{/if}
-          <small>快照仅显示当前阶段，逐步记录、工具调用与技术日志暂不可用。</small>
+          <h3>可靠事件记录</h3>
+          {#if eventError}<p class="notice warn" role="status">事件尚未补齐，保留已读取记录；刷新可继续读取。</p>{/if}
+          {#if events.length}
+            <ul class="history" aria-label="已持久化的任务事件">
+              {#each events as event (event.seq)}
+                <li><small>#{event.seq}</small><div>{describeEvent(event)}{#if event.stage && Object.hasOwn(stages, event.stage)} · {stages[event.stage as keyof typeof stages]}{/if}</div></li>
+              {/each}
+            </ul>
+          {:else}<p>暂无已读取的任务事件。</p>{/if}
+          <small>仅展示公开工具和供应商提供的用量，不包含私有推理。帧进度不作为可靠检查点。</small>
         </section>
       </div>
     </div>
@@ -226,5 +308,7 @@
   .number { display: grid; place-items: center; border-radius: 50%; background: var(--subtle); width: 24px; height: 24px; }
   .active .number, .active .chip { background: var(--tint); color: var(--accent); }
   li .chip { margin-left: auto; }
+  .history { list-style: none; padding: 0; max-height: 360px; overflow: auto; }
+  .history li { align-items: start; padding: 9px 0; }
   #cancel-note, .notice .button { margin-top: 12px; }
 </style>

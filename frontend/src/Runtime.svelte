@@ -65,7 +65,7 @@
     <section class="card panel stack">
       <h2 class="row"><span class="icon-tile"><Icon name="shield" /></span>本地优先与数据安全</h2>
       <div><h3>原始素材保留在本机</h3><p>导入时只在本机检查视频，不上传原始文件。</p></div>
-      <div><h3>中断恢复</h3><p>任务恢复尚未接入。打开项目不会自动发起付费请求。</p></div>
+      <div><h3>中断恢复</h3><p>已批准的本地制作中断后，可在任务页手动继续。打开项目不会自动重发语音识别或模型请求。</p></div>
     </section>
   </div>
 </div>

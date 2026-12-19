@@ -1,4 +1,21 @@
-import { Call } from '@wailsio/runtime'
+import { Call, Events } from '@wailsio/runtime'
+import { eventPage, type RunEvent } from './runEvents'
+export type { RunEvent } from './runEvents'
+
+export async function listRunEvents(runID: string, after: number): Promise<RunEvent[]> {
+  return eventPage(await Call.ByName('cutpilot/internal/app.RunService.ListEvents', runID, after), runID, after)
+}
+export function onRunChanged(runID: string, update: () => void): () => void {
+  return Events.On('cutpilot:run-changed', event => {
+    if (event.data?.run_id === runID) update()
+  })
+}
+export async function cancelRun(runID: string): Promise<void> {
+  await Call.ByName('cutpilot/internal/app.RunService.Cancel', runID)
+}
+export async function resumeRun(runID: string): Promise<void> {
+  await Call.ByName('cutpilot/internal/app.RunService.Resume', runID)
+}
 
 export type Readiness = {
   ready: boolean; reason: string; chapter_title: boolean; asr_consent: boolean; llm_consent: boolean
