@@ -74,7 +74,7 @@
   {:else if loadError}
     <p role="alert" class="notice error">无法读取项目列表：{loadError}</p>
   {:else if empty}
-    <p class="card empty">还没有项目。点击上方「导入口播视频」，创建后就能在这里找到它。</p>
+    <p class="card empty">还没有项目。{importBlock ? '导入视频后，项目会显示在这里。' : '点击上方「导入口播视频」创建项目。'}</p>
   {:else}
     <div class="three-cols">
       {#each visible as project (project.id)}
@@ -114,14 +114,14 @@
         <span><strong>准备视频</strong><small>限 30–60 秒，H.264 视频、AAC 音频</small></span>
       </div>
     {/if}
-    <button class="card row shortcut" disabled>
+    <div class="card row shortcut">
       <span class="icon-tile"><Icon name="spark" /></span>
-      <span><strong>获取剪辑建议</strong><small>AI 分析和方案审阅暂未接入</small></span>
-    </button>
-    <button class="card row shortcut" disabled>
+      <span><strong>获取剪辑建议</strong><small>在工作台配置 AI 并授权分析，审阅建议后再确认制作。</small></span>
+    </div>
+    <div class="card row shortcut">
       <span class="icon-tile"><Icon name="activity" /></span>
-      <span><strong>查看制作进度</strong><small>制作任务和进度查询暂未接入</small></span>
-    </button>
+      <span><strong>查看制作进度</strong><small>打开项目，点击「查看最近任务」跟进进度。</small></span>
+    </div>
   </div>
 </section>
 

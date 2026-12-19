@@ -39,9 +39,9 @@
   let components = $state<RuntimeItem[]>([])
   let checking = $state(false)
   let runtimeError = $state('')
+  let missingImport = $derived(['SQLite', 'ffprobe'].filter(name => !components.some(c => c.name === name && c.available)))
   let importBlock = $derived(checking ? '正在检查导入组件…' : runtimeError ||
-    (['SQLite', 'ffprobe'].every(name => components.some(c => c.name === name && c.available))
-      ? '' : '导入需要 SQLite 和 ffprobe，请查看运行环境。'))
+    (missingImport.length ? `${missingImport.join('、')} 不可用，暂时无法导入。` : ''))
   let count = $derived(components.filter(item => item.available).length)
   let status = $derived(checking ? '正在检测本机组件' : runtimeError ? '环境检测失败' :
     components.length ? `本机组件 ${count} / ${components.length} 可用` : '暂无组件信息')
@@ -141,7 +141,7 @@
   {/key}
 </AppShell>
 
-<ImportDialog bind:importing {created} onerror={message => notice = message} />
+<ImportDialog bind:this={importDialog} bind:importing {created} onerror={message => notice = message} />
 
 <style>
   .notice { margin-bottom: 16px; justify-content: space-between; }
