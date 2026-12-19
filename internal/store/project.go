@@ -1,5 +1,4 @@
-// Package store owns CutPilot's project databases. The host must register
-// the database/sql driver named "sqlite" before opening a project.
+// Package store owns CutPilot's project databases and registers the SQLite driver.
 package store
 
 import (
@@ -15,6 +14,8 @@ import (
 	"strings"
 
 	"cutpilot/internal/domain"
+
+	_ "modernc.org/sqlite"
 )
 
 //go:embed migrations/001_initial.sql
@@ -84,24 +85,28 @@ func Create(ctx context.Context, dbPath string, p domain.Project) (err error) {
 	return nil
 }
 
-// Load opens an existing database read-only. It never initializes or migrates
-// a file encountered while enumerating projects.
-func Load(ctx context.Context, dbPath string) (p domain.Project, err error) {
+func openExisting(ctx context.Context, dbPath, mode string) (*sql.DB, error) {
 	if err := ctx.Err(); err != nil {
-		return p, err
+		return nil, err
 	}
 	path, err := databasePath(dbPath)
 	if err != nil {
-		return p, err
+		return nil, err
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return p, fmt.Errorf("stat project database: %w", err)
+		return nil, fmt.Errorf("stat project database: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return p, fmt.Errorf("project database is not a regular file: %w", fs.ErrInvalid)
+		return nil, fmt.Errorf("project database is not a regular file: %w", fs.ErrInvalid)
 	}
-	db, err := open(path, "ro")
+	return open(path, mode)
+}
+
+// Load opens an existing database read-only. It never initializes or migrates
+// a file encountered while enumerating projects.
+func Load(ctx context.Context, dbPath string) (p domain.Project, err error) {
+	db, err := openExisting(ctx, dbPath, "ro")
 	if err != nil {
 		return p, err
 	}
@@ -146,6 +151,10 @@ func dataSource(path, mode string) string {
 	// Escape the file name separately from driver options. Apply foreign keys
 	// on every new connection, including replacements opened by database/sql.
 	query := url.Values{"mode": {mode}, "_pragma": {"foreign_keys(1)", "busy_timeout(3000)"}}
+	if mode == "rw" {
+		// Serialize read/modify/write transactions before loading their checkpoint.
+		query.Set("_txlock", "immediate")
+	}
 	u := url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}
 	return u.String()
 }
