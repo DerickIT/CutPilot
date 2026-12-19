@@ -19,8 +19,8 @@ import (
 
 var (
 	ErrComposeDir = errors.New("合成需要独立的空白临时目录")
-	ErrCompose    = errors.New("字幕合成失败，请检查 FFmpeg、字幕和磁盘空间")
-	ErrVerify     = errors.New("字幕合成结果不符合预期")
+	ErrCompose    = errors.New("视频合成失败，请检查 FFmpeg、字幕、动效和磁盘空间")
+	ErrVerify     = errors.New("视频合成结果不符合预期")
 )
 
 // ComposeCaptions creates a verified temporary MP4, never an export. The caller
@@ -28,6 +28,13 @@ var (
 // private directory, and publish only after workflow verification. Progress is
 // synchronous, in media milliseconds; the callback should return promptly.
 func ComposeCaptions(ctx context.Context, ffmpegPath, ffprobePath, workDir string, project domain.Project, ass []byte, progress func(int64)) (string, error) {
+	return ComposeOverlays(ctx, ffmpegPath, ffprobePath, workDir, project, ass, nil, progress)
+}
+
+// ComposeOverlays accepts only Go-resolved artifact paths for the approved
+// scenes, in plan order. The caller owns a fresh, private workDir and publishes
+// the returned temporary file after the workflow's own verification.
+func ComposeOverlays(ctx context.Context, ffmpegPath, ffprobePath, workDir string, project domain.Project, ass []byte, overlays []Overlay, progress func(int64)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -41,12 +48,10 @@ func ComposeCaptions(ctx context.Context, ffmpegPath, ffprobePath, workDir strin
 		return "", err
 	}
 	defer root.Close()
-	width, height := 1920, 1080
-	if project.Width < project.Height {
-		width, height = height, width
-	}
+	width, height := outputSize(project)
 	resolution := fmt.Sprintf("\nPlayResX: %d\nPlayResY: %d\n", width, height)
-	if project.Width == project.Height || !bytes.Contains(ass, []byte(resolution)) || !bytes.Contains(ass, []byte("\nDialogue: ")) {
+	if project.Width == project.Height || len(overlays) > 8 || (len(overlays) == 0 && ass == nil) ||
+		(ass != nil && (!bytes.Contains(ass, []byte(resolution)) || !bytes.Contains(ass, []byte("\nDialogue: ")))) {
 		return "", ErrCompose
 	}
 	source, err := Probe(ctx, ffprobePath, project.SourcePath)
@@ -57,13 +62,27 @@ func ComposeCaptions(ctx context.Context, ffmpegPath, ffprobePath, workDir strin
 		return "", ErrSourceChanged
 	}
 
-	// FFmpeg autorotates before the graph. Never interpolate user paths or
-	// transcript text into filter syntax. Use square pixels and pad, not crop.
-	graph := fmt.Sprintf("[0:%d]fps=30,scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1:flags=lanczos,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,ass=filename=captions.ass[v]", source.VideoStream, width, height, width, height)
+	var inputs []string
+	for i, overlay := range overlays {
+		name := fmt.Sprintf("overlay-%d.mov", i)
+		if err := stageOverlay(ctx, root, name, overlay.Path); err != nil {
+			return "", err
+		}
+		defer root.Remove(name)
+		overlay.Path = filepath.Join(workDir, name)
+		if err := VerifyOverlay(ctx, ffmpegPath, ffprobePath, project, overlay); err != nil {
+			return "", err
+		}
+		inputs = append(inputs, name)
+	}
+	graph := composeGraph(source.VideoStream, width, height, overlays, ass != nil)
 	for _, input := range []struct {
 		name string
 		data []byte
 	}{{"captions.ass", ass}, {"graph.txt", []byte(graph)}} {
+		if input.data == nil {
+			continue
+		}
 		file, err := root.OpenFile(input.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			return "", ErrComposeDir
@@ -87,7 +106,7 @@ func ComposeCaptions(ctx context.Context, ffmpegPath, ffprobePath, workDir strin
 			root.Remove(name)
 		}
 	}()
-	err = encodeCaptions(ctx, ffmpegPath, workDir, project.SourcePath, source, out, progress)
+	err = encodeVideo(ctx, ffmpegPath, workDir, project.SourcePath, inputs, source, out, progress)
 	closeErr := out.Close()
 	if err != nil {
 		return "", err
@@ -150,15 +169,17 @@ func openComposeDir(path string) (*os.Root, error) {
 	return root, nil
 }
 
-func encodeCaptions(ctx context.Context, ffmpeg, dir, path string, source Info, out *os.File, progress func(int64)) error {
+func encodeVideo(ctx context.Context, ffmpeg, dir, path string, inputs []string, source Info, out *os.File, progress func(int64)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpeg,
-		"-nostdin", "-n", "-v", "error", "-xerror", "-nostats", "-stats_period", "0.25", "-progress", "pipe:1",
-		"-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0", "-i", path,
-		"-/filter_complex", "graph.txt", "-map", "[v]", "-map", fmt.Sprintf("0:%d", source.AudioStream),
+	args := []string{"-nostdin", "-n", "-v", "error", "-xerror", "-nostats", "-stats_period", "0.25", "-progress", "pipe:1"}
+	for _, input := range append([]string{path}, inputs...) {
+		args = append(args, "-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0", "-i", input)
+	}
+	args = append(args, "-/filter_complex", "graph.txt", "-map", "[v]", "-map", fmt.Sprintf("0:%d", source.AudioStream),
 		"-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
 		"-c:a", "copy", "-f", "mp4", "-fd", "0", "fd:")
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, []string{}, out
 	var diagnostics boundedOutput
 	cmd.Stderr = &diagnostics
